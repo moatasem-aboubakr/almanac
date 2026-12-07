@@ -88,7 +88,9 @@ def regularize(rows: pd.DataFrame, *, end: pd.Timestamp) -> pd.DataFrame:
     panel[TARGET] = panel[TARGET].fillna(0.0).astype("float64")
     if PRICE in panel.columns:
         panel[PRICE] = panel[PRICE].astype("float64")
-    panel[IN_STOCK] = panel[IN_STOCK].fillna(True).astype(bool) if IN_STOCK in panel.columns else True
+    panel[IN_STOCK] = (
+        panel[IN_STOCK].astype("boolean").fillna(True).astype(bool) if IN_STOCK in panel.columns else True
+    )
     return panel.sort_values([SERIES, PERIOD], ignore_index=True)
 
 

@@ -1,0 +1,250 @@
+{
+  "definitions": {
+    "demand_classes": "engine.classify with min_history=8 weeks, ADI 1.32 and CV2 0.49",
+    "zero_week_share": "zero-demand share of the weeks in the regular panel (from each first sale)",
+    "volume_concentration": "series ranked by total units over the panel",
+    "seasonality": "Pearson correlation of the last 52 weekly values with the 52 before them, for the total of all series and for each series with at least 104 weeks of history"
+  },
+  "datasets": {
+    "vn1": {
+      "label": "VN1",
+      "file": "vn1/panel_phase01.parquet",
+      "series": 15053,
+      "rows": 1615437,
+      "weeks": 183,
+      "first_week": "2020-07-06",
+      "last_week": "2024-01-01",
+      "total_units": 36363577.0,
+      "zero_week_share": 0.5,
+      "series_zero_week_share": {
+        "p25": 0.156,
+        "p50": 0.561,
+        "p75": 0.864
+      },
+      "demand_classes": {
+        "smooth": 2446,
+        "erratic": 2204,
+        "intermittent": 6011,
+        "lumpy": 3471,
+        "short": 921
+      },
+      "history_weeks": {
+        "p0": 14.0,
+        "p10": 28.0,
+        "p25": 53.0,
+        "p50": 111.0,
+        "p75": 169.0,
+        "p90": 183.0,
+        "p100": 183.0
+      },
+      "series_with_52_weeks": 11442,
+      "series_with_104_weeks": 7954,
+      "volume_concentration": {
+        "top_1pct_series_unit_share": 0.427,
+        "top_10pct_series_unit_share": 0.84,
+        "top_20pct_series_unit_share": 0.934,
+        "series_share_for_80pct_units": 0.079
+      },
+      "seasonality": {
+        "aggregate_yearly_correlation": 0.778,
+        "series_with_two_years": 7954,
+        "series_yearly_correlation": {
+          "p25": -0.066,
+          "p50": 0.057,
+          "p75": 0.266
+        }
+      },
+      "selling_weeks_with_price": 0.993
+    },
+    "vn2": {
+      "label": "VN2",
+      "file": "vn2/panel_week_0.parquet",
+      "series": 599,
+      "rows": 86909,
+      "weeks": 157,
+      "first_week": "2021-04-12",
+      "last_week": "2024-04-08",
+      "total_units": 276648.0,
+      "zero_week_share": 0.385,
+      "series_zero_week_share": {
+        "p25": 0.299,
+        "p50": 0.429,
+        "p75": 0.506
+      },
+      "demand_classes": {
+        "smooth": 69,
+        "erratic": 43,
+        "intermittent": 301,
+        "lumpy": 186,
+        "short": 0
+      },
+      "history_weeks": {
+        "p0": 64.0,
+        "p10": 106.8,
+        "p25": 150.0,
+        "p50": 156.0,
+        "p75": 157.0,
+        "p90": 157.0,
+        "p100": 157.0
+      },
+      "series_with_52_weeks": 599,
+      "series_with_104_weeks": 555,
+      "volume_concentration": {
+        "top_1pct_series_unit_share": 0.212,
+        "top_10pct_series_unit_share": 0.604,
+        "top_20pct_series_unit_share": 0.711,
+        "series_share_for_80pct_units": 0.339
+      },
+      "seasonality": {
+        "aggregate_yearly_correlation": 0.902,
+        "series_with_two_years": 555,
+        "series_yearly_correlation": {
+          "p25": 0.026,
+          "p50": 0.176,
+          "p75": 0.341
+        }
+      },
+      "out_of_stock_week_share": 0.046,
+      "zero_weeks_out_of_stock_share": 0.12,
+      "series_ever_out_of_stock": 446
+    },
+    "online_retail": {
+      "label": "Online Retail II",
+      "file": "online_retail/weekly.parquet",
+      "series": 4685,
+      "rows": 408400,
+      "weeks": 104,
+      "first_week": "2009-12-07",
+      "last_week": "2011-11-28",
+      "total_units": 10458379.0,
+      "zero_week_share": 0.532,
+      "series_zero_week_share": {
+        "p25": 0.121,
+        "p50": 0.51,
+        "p75": 0.816
+      },
+      "demand_classes": {
+        "smooth": 223,
+        "erratic": 1282,
+        "intermittent": 461,
+        "lumpy": 2515,
+        "short": 204
+      },
+      "history_weeks": {
+        "p0": 1.0,
+        "p10": 30.0,
+        "p25": 86.0,
+        "p50": 104.0,
+        "p75": 104.0,
+        "p90": 104.0,
+        "p100": 104.0
+      },
+      "series_with_52_weeks": 4044,
+      "series_with_104_weeks": 2352,
+      "volume_concentration": {
+        "top_1pct_series_unit_share": 0.182,
+        "top_10pct_series_unit_share": 0.602,
+        "top_20pct_series_unit_share": 0.773,
+        "series_share_for_80pct_units": 0.225
+      },
+      "seasonality": {
+        "aggregate_yearly_correlation": 0.667,
+        "series_with_two_years": 2352,
+        "series_yearly_correlation": {
+          "p25": -0.052,
+          "p50": 0.035,
+          "p75": 0.199
+        }
+      },
+      "selling_weeks_with_price": 1.0,
+      "cleaning": {
+        "loading": {
+          "sheet_rows": [
+            525461,
+            541910
+          ],
+          "overlap_rows_removed": 22523,
+          "overlap_invoices": 1088,
+          "lines": 1044848,
+          "first_timestamp": "2009-12-01 07:45:00",
+          "last_timestamp": "2011-12-09 12:50:00",
+          "read_seconds": 79.8,
+          "cleaning_seconds": 4.2,
+          "partial_weeks_dropped": 2,
+          "naive_lines_dropped": 22558,
+          "data_start": "2009-12-01",
+          "data_end": "2011-12-09"
+        },
+        "cleaning_report": {
+          "input_rows": 1044848,
+          "output_rows": 528035,
+          "rules": {
+            "missing_required": 0,
+            "duplicate_lines": 11814,
+            "sku_variants_merged": 3201,
+            "non_product_codes": 5820,
+            "invalid_unit_price": 5962,
+            "negative_lines_netted": 13972,
+            "negative_lines_unmatched": 3942,
+            "sale_lines_fully_netted": 5242,
+            "quantity_outliers_flagged": 556
+          },
+          "notes": [
+            "Netted 423,478 units of returns and cancellations against earlier sales; dropped 44,261 units in negative lines with no matching sale.",
+            "Kept 10,764,263 units of demand."
+          ]
+        }
+      }
+    },
+    "online_retail_naive": {
+      "label": "Online Retail II, naive",
+      "file": "online_retail/weekly_naive.parquet",
+      "series": 4956,
+      "rows": 431352,
+      "weeks": 104,
+      "first_week": "2009-12-07",
+      "last_week": "2011-11-28",
+      "total_units": 11095939.0,
+      "zero_week_share": 0.549,
+      "series_zero_week_share": {
+        "p25": 0.137,
+        "p50": 0.548,
+        "p75": 0.837
+      },
+      "demand_classes": {
+        "smooth": 227,
+        "erratic": 1283,
+        "intermittent": 526,
+        "lumpy": 2625,
+        "short": 295
+      },
+      "history_weeks": {
+        "p0": 1.0,
+        "p10": 30.0,
+        "p25": 83.0,
+        "p50": 103.0,
+        "p75": 104.0,
+        "p90": 104.0,
+        "p100": 104.0
+      },
+      "series_with_52_weeks": 4291,
+      "series_with_104_weeks": 2365,
+      "volume_concentration": {
+        "top_1pct_series_unit_share": 0.187,
+        "top_10pct_series_unit_share": 0.612,
+        "top_20pct_series_unit_share": 0.783,
+        "series_share_for_80pct_units": 0.215
+      },
+      "seasonality": {
+        "aggregate_yearly_correlation": 0.669,
+        "series_with_two_years": 2365,
+        "series_yearly_correlation": {
+          "p25": -0.053,
+          "p50": 0.032,
+          "p75": 0.195
+        }
+      },
+      "selling_weeks_with_price": 1.0
+    }
+  }
+}
