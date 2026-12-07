@@ -14,7 +14,7 @@ LOAD_DEV_ENV := test -f ../$(DEV_ENV) || { echo "$(DEV_ENV) is missing: run make
 	set -a; . ../$(DEV_ENV); set +a
 
 .DEFAULT_GOAL := help
-.PHONY: help setup dev-db dev-db-stop migrate api worker web test test-backend test-frontend lint typecheck \
+.PHONY: help setup dev-db dev-db-stop migrate api worker web test test-backend test-frontend e2e lint typecheck \
 	format audit docker-build up down
 
 help: ## List the targets
@@ -49,6 +49,9 @@ test-backend: ## Run backend tests (starts a throwaway PostgreSQL unless ALMANAC
 
 test-frontend: ## Run frontend tests
 	cd $(FRONTEND) && npm test
+
+e2e: ## Run the Playwright journeys against a throwaway local stack (scripts/e2e_server.py)
+	cd $(FRONTEND) && npm run e2e
 
 lint: ## Check lint and formatting
 	cd $(BACKEND) && uv run ruff check && uv run ruff format --check

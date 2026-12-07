@@ -27,14 +27,17 @@ function OrgSwitcher({ session, current }: { session: Session; current: string |
   return (
     <DisclosureMenu
       buttonClassName="org-switcher__button"
-      buttonLabel={org ? `Organization: ${org.name}. Switch organization` : "Choose an organization"}
+      // The accessible name comes from the visible text (WCAG 2.5.3, label in name), with hidden context.
       buttonContent={
         <>
           <span>
+            {org ? <span className="visually-hidden">Organization:</span> : null}{" "}
             <span className="org-switcher__name">{org?.name ?? "Choose an organization"}</span>
             {org ? (
               <span className="org-switcher__meta">
-                {capitalize(org.role)} · {capitalize(org.plan)} plan
+                <span className="visually-hidden">,</span> {capitalize(org.role)} · {capitalize(org.plan)}{" "}
+                plan
+                <span className="visually-hidden">. Switch organization</span>
               </span>
             ) : null}
           </span>
@@ -82,13 +85,15 @@ function AccountMenu({ session }: { session: Session }) {
   return (
     <DisclosureMenu
       buttonClassName="org-switcher__button"
-      buttonLabel={`Account: ${session.user.display_name}`}
       menuClassName="menu menu--up"
       buttonContent={
         <>
           <span>
+            <span className="visually-hidden">Account:</span>{" "}
             <span className="org-switcher__name">{session.user.display_name}</span>
-            <span className="org-switcher__meta">{session.user.email}</span>
+            <span className="org-switcher__meta">
+              <span className="visually-hidden">,</span> {session.user.email}
+            </span>
           </span>
           <span className="org-switcher__chevron" aria-hidden="true" />
         </>

@@ -314,7 +314,9 @@
 
 .kv {
   display: grid;
-  grid-template-columns: minmax(140px, max-content) minmax(0, 1fr);
+  /* Labels take what they need up to half the width, then wrap, so values are not squeezed into a sliver
+     (and broken mid-word) on phones. */
+  grid-template-columns: fit-content(50%) minmax(0, 1fr);
   gap: var(--space-2) var(--space-4);
 }
 
@@ -330,6 +332,9 @@
 /* Tables */
 
 .table-wrap {
+  /* Positioned, so absolutely positioned descendants (.visually-hidden labels in cells) scroll and clip
+     with the table instead of widening the page on narrow screens. */
+  position: relative;
   overflow-x: auto;
   max-width: 100%;
 }

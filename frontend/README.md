@@ -14,6 +14,19 @@ from `frontend/dist` (set `ALMANAC_FRONTEND_DIST`); in development Vite proxies 
 | `npm run lint`      | ESLint (typescript-eslint strict, react-hooks, jsx-a11y strict) and Prettier check |
 | `npm run format`    | Rewrite files with Prettier                                                        |
 | `npm test`          | Vitest and Testing Library in jsdom                                                |
+| `npm run e2e`       | Playwright journeys in `e2e/` against a throwaway stack (see below)                |
+
+## End-to-end tests
+
+`e2e/` holds Playwright journeys (sign-up to first forecast, inviting a viewer, two-factor sign-in, axe
+accessibility checks, phone and tablet layouts). `playwright.config.ts` builds the app and starts
+`scripts/e2e_server.py`, which runs a throwaway PostgreSQL (pgserver), the API and a worker on
+http://127.0.0.1:8771 and deletes everything on exit. Mail goes to `e2e/.run/outbox.json`, where the tests
+read verification and invitation links. One-time setup: `npx playwright install chromium`.
+
+- `E2E_SKIP_BUILD=1` reuses `dist/`; `E2E_PYTHON="python"` runs the server with that interpreter instead of
+  `uv run` (for example inside an activated backend virtualenv).
+- `E2E_SCREENSHOTS=1 npx playwright test responsive` refreshes the README images in `docs/screenshots/`.
 
 ## Structure
 

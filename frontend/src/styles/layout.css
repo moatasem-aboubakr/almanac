@@ -109,10 +109,19 @@
   white-space: nowrap;
 }
 
+/* Let the text column shrink inside the flex button, so long names and email addresses end in an ellipsis
+   instead of spilling past the border. */
+.org-switcher__button > :first-child {
+  min-width: 0;
+}
+
 .org-switcher__meta {
   display: block;
   font-size: var(--text-caption);
   color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .org-switcher__chevron {
