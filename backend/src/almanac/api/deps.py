@@ -97,13 +97,6 @@ def _check_csrf(request: Request, settings: Settings, principal: Principal, pres
         raise PermissionDenied("Missing or invalid CSRF token. Reload the page and try again.")
 
 
-def optional_principal(request: Request, db: DbDep, settings: SettingsDep) -> Principal | None:
-    principal = _authenticate(request, db, settings)
-    if principal is not None and principal.session is not None and principal.session.mfa_pending:
-        return None
-    return principal
-
-
 def mfa_pending_principal(
     request: Request,
     db: DbDep,

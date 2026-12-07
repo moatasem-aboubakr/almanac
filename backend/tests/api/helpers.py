@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from almanac.config import get_settings
 from almanac.db.session import get_engine
-from almanac.jobs.handlers import build_handlers
+from almanac.jobs.handlers import build_dead_hooks, build_handlers
 from almanac.jobs.worker import Worker
 from almanac.mail import Email, _console
 
@@ -19,7 +19,14 @@ PASSWORD = "correct horse battery staple"
 
 def run_jobs(max_jobs: int = 50) -> int:
     """Run queued jobs until the queue is empty; return how many ran."""
-    worker = Worker(get_engine(), build_handlers(get_settings()), lease_seconds=60, poll_seconds=0.01)
+    settings = get_settings()
+    worker = Worker(
+        get_engine(),
+        build_handlers(settings),
+        lease_seconds=60,
+        poll_seconds=0.01,
+        on_dead=build_dead_hooks(settings),
+    )
     count = 0
     while count < max_jobs and worker.run_once():
         count += 1

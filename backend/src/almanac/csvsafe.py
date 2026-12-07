@@ -18,7 +18,6 @@ import uuid
 from collections.abc import Iterable, Iterator, Sequence
 from datetime import date, datetime
 from decimal import Decimal
-from typing import BinaryIO
 
 FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 _FLUSH_BYTES = 64 * 1024
@@ -63,9 +62,3 @@ def iter_csv(header: Sequence[str], rows: Iterable[Sequence[object]]) -> Iterato
             buffer.truncate()
     if buffer.tell():
         yield buffer.getvalue().encode("utf-8")
-
-
-def write_csv(out: BinaryIO, header: Sequence[str], rows: Iterable[Sequence[object]]) -> None:
-    """Write a CSV document to a binary stream; see :func:`iter_csv`."""
-    for chunk in iter_csv(header, rows):
-        out.write(chunk)

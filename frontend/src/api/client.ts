@@ -1,18 +1,5 @@
-export type ErrorCode =
-  | "unauthenticated"
-  | "mfa_required"
-  | "forbidden"
-  | "email_not_verified"
-  | "plan_limit"
-  | "not_found"
-  | "conflict"
-  | "invalid_input"
-  | "rate_limited"
-  | "unavailable"
-  | "internal_error"
-  | "network_error";
-
-const KNOWN_CODES = new Set<string>([
+/** Error codes the server sends (backend errors.py and app.py), written once: the type comes from the list. */
+const SERVER_ERROR_CODES = [
   "unauthenticated",
   "mfa_required",
   "forbidden",
@@ -24,7 +11,15 @@ const KNOWN_CODES = new Set<string>([
   "rate_limited",
   "unavailable",
   "internal_error",
-]);
+] as const;
+
+export type ErrorCode = (typeof SERVER_ERROR_CODES)[number] | "network_error";
+
+const KNOWN_CODES: ReadonlySet<string> = new Set(SERVER_ERROR_CODES);
+
+function isServerErrorCode(code: unknown): code is (typeof SERVER_ERROR_CODES)[number] {
+  return typeof code === "string" && KNOWN_CODES.has(code);
+}
 
 export const API_BASE = "/api/v1";
 const CSRF_COOKIE_SECURE = "__Host-almanac_csrf";
@@ -77,6 +72,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 const FALLBACK_MESSAGES: Record<number, { code: ErrorCode; message: string }> = {
+  // The server's generic 400 code, bad_request, is not one the app handles specially.
+  400: { code: "invalid_input", message: "The request was not valid. Reload and try again." },
   401: { code: "unauthenticated", message: "Sign in to continue." },
   403: { code: "forbidden", message: "You do not have permission to do this." },
   404: { code: "not_found", message: "Not found." },
@@ -99,8 +96,7 @@ export function normalizeError(status: number, body: unknown, headers: Headers):
   if (error === null) {
     return new ApiError({ status, ...fallback, requestId: requestIdHeader, retryAfter });
   }
-  const code =
-    typeof error.code === "string" && KNOWN_CODES.has(error.code) ? (error.code as ErrorCode) : fallback.code;
+  const code = isServerErrorCode(error.code) ? error.code : fallback.code;
   return new ApiError({
     status,
     code,

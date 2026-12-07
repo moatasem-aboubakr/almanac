@@ -7,7 +7,7 @@ import uuid
 from almanac.config import Settings
 from almanac.db.session import DbContext, session_scope
 from almanac.jobs.queue import ClaimedJob
-from almanac.jobs.worker import Handler, JobContext, LeaseLost, Shutdown
+from almanac.jobs.worker import DeadHook, Handler, JobContext
 from almanac.services import ingest, uploads
 from almanac.storage import LocalBlobStore
 
@@ -36,17 +36,17 @@ def handlers(settings: Settings) -> dict[str, Handler]:
                 uploads.store_catalog(db, upload_id, catalog)
 
     def process_upload(job: ClaimedJob, context: JobContext) -> bool:
-        upload_id = uuid.UUID(job.payload["upload_id"])
-        try:
-            process(job, upload_id, context)
-        except (Shutdown, LeaseLost):
-            raise
-        except Exception:
-            # On the last attempt the job is buried; the upload must not stay "processing" forever.
-            if job.attempts >= job.max_attempts:
-                with session_scope(DbContext(org_id=job.org_id)) as db:
-                    uploads.fail_unexpectedly(db, upload_id)
-            raise
+        process(job, uuid.UUID(job.payload["upload_id"]), context)
         return False
 
     return {uploads.PROCESS_JOB: process_upload}
+
+
+def dead_hooks(settings: Settings) -> dict[str, DeadHook]:
+    def process_upload_dead(job: ClaimedJob, reason: str) -> None:
+        # The job failed on its last attempt, or the worker died during it (for example out of memory on a
+        # large file): the upload must not stay "processing" forever.
+        with session_scope(DbContext(org_id=job.org_id)) as db:
+            uploads.fail_unexpectedly(db, uuid.UUID(job.payload["upload_id"]))
+
+    return {uploads.PROCESS_JOB: process_upload_dead}

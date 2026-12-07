@@ -46,4 +46,16 @@ describe("FanChart", () => {
     expect(table).toHaveTextContent("3–24");
     expect(screen.getByRole("button", { name: "Show as chart" })).toHaveAttribute("aria-expanded", "true");
   });
+
+  it("names the forecast line as the caller says, for lines that are not a median", async () => {
+    render(<FanChart title="Total" input={input} lineLabel="Sum of SKU forecasts (mean)" />);
+    const chart = screen.getByRole("img");
+    expect(chart).toHaveAccessibleName(expect.stringContaining("sum of SKU forecasts (mean)"));
+    expect(chart).not.toHaveAccessibleName(expect.stringContaining("median"));
+    chart.focus();
+    fireEvent.keyDown(chart, { key: "End" });
+    expect(screen.getByText(/sum of SKU forecasts \(mean\) 11 units/)).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Show as table" }));
+    expect(screen.getByRole("columnheader", { name: "Sum of SKU forecasts (mean)" })).toBeInTheDocument();
+  });
 });

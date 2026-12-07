@@ -15,7 +15,8 @@
     "format": "prettier --write .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "check:api": "node scripts/check-api-types.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "5.108.6",

@@ -28,9 +28,7 @@ def _parse(data: bytes) -> list[list[str]]:
 )
 def test_text_that_a_spreadsheet_would_evaluate_gets_a_leading_quote(text: str) -> None:
     assert csvsafe.cell(text) == "'" + text
-    out = io.BytesIO()
-    csvsafe.write_csv(out, ["name"], [[text]])
-    assert _parse(out.getvalue())[1] == ["'" + text]
+    assert _parse(b"".join(csvsafe.iter_csv(["name"], [[text]])))[1] == ["'" + text]
 
 
 @pytest.mark.parametrize("text", ["plain", "a=b", " =1", "'already", "", "Ünïcødé ☃"])

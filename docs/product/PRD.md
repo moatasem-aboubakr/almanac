@@ -33,7 +33,7 @@ self-serve prices.
 ### Differentiators
 
 1. Probabilistic forecasts whose intervals are checked: each run reports empirical coverage of its 80% and
-   95% intervals on held-out history.
+   90% intervals on held-out history (the forecast quantiles run from 5% to 95%).
 2. Decisions sized from the forecast distribution over lead time plus review period, at a service level the
    user sets, instead of days of cover.
 3. Explicit handling of intermittent and lumpy demand, which is most of a long-tail catalogue.
@@ -97,7 +97,7 @@ Machine learning (measured on held-out rolling-origin backtests, see [the evalua
 
 - Point accuracy better than the seasonal-naive and moving-average baselines on scaled error (RMSSE), with a
   confidence interval that excludes zero improvement.
-- Empirical coverage of nominal 80% and 95% intervals within 5 percentage points of nominal.
+- Empirical coverage of nominal 80% and 90% intervals within 5 percentage points of nominal.
 - In an inventory simulation, lower total cost than a days-of-cover policy at equal or higher service level.
 
 Product:

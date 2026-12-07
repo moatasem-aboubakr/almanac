@@ -263,7 +263,7 @@ function Catalogue() {
                     <td className="num">{formatNumber(sku.weekly_mean_13w)}</td>
                     <td className="num">{formatNumber(sku.on_hand)}</td>
                     <td className="num">{formatNumber(sku.on_order)}</td>
-                    <td className="num">{formatCurrency(sku.unit_cost, org.currency)}</td>
+                    <td className="num">{formatCurrency(sku.unit_cost, org.currency, { exact: true })}</td>
                     <td className="num">{sku.order_qty === null ? "–" : formatNumber(sku.order_qty)}</td>
                     <td
                       className={

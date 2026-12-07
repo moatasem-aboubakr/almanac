@@ -124,3 +124,31 @@ def test_test_keys_are_still_accepted_outside_production() -> None:
         encryption_key=base64.b64encode(b"k" * 32).decode(),
     )
     assert settings.environment == "test"
+
+
+def test_forwarded_allow_ips_must_be_addresses_or_networks() -> None:
+    # uvicorn would accept the placeholder as a literal that never matches, so every client would share
+    # the proxy's address for per-IP limits and the audit log; the settings refuse it in every environment.
+    for value in ("replace-with-the-proxy-address", "172.18.0.1,proxy", "", "300.1.1.1"):
+        with pytest.raises(ValidationError, match="forwarded_allow_ips"):
+            Settings(
+                _env_file=None,
+                environment="development",
+                database_url="postgresql+psycopg://u:p@db/x",
+                forwarded_allow_ips=value,
+                **random_keys(),
+            )
+    assert production(forwarded_allow_ips="172.18.0.1").forwarded_allow_ips == "172.18.0.1"
+    assert production(forwarded_allow_ips="10.0.0.0/8, ::1").forwarded_allow_ips == "10.0.0.0/8,::1"
+    assert production().forwarded_allow_ips == "127.0.0.1"
+
+
+def test_production_refuses_to_trust_forwarded_headers_from_anyone() -> None:
+    assert "forwarded_allow_ips" in problems(forwarded_allow_ips="*")
+    assert "forwarded_allow_ips" in problems(forwarded_allow_ips="172.18.0.1,*")
+
+
+def test_forwarded_allow_ips_is_read_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ALMANAC_FORWARDED_ALLOW_IPS", "replace-with-the-proxy-address")
+    with pytest.raises(ValidationError, match="forwarded_allow_ips"):
+        production()

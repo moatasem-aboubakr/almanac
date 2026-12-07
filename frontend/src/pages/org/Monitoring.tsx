@@ -8,7 +8,9 @@ import { EmptyState, QueryError, SkeletonBlock } from "../../components/Feedback
 import { PageHeader } from "../../components/PageHeader";
 import { formatInteger, formatNumber, formatPercent } from "../../lib/format";
 
-function biasText(bias: number | null): string {
+/** The server's bias is (units sold - forecast) / forecast, summed over SKUs and weeks (services/insights.py):
+ * sales of 150 against a forecast of 100 read "50% above forecast". */
+export function biasText(bias: number | null): string {
   if (bias === null) return "–";
   if (Math.abs(bias) < 0.005) return "On target";
   return `${formatPercent(Math.abs(bias))} ${bias > 0 ? "above" : "below"} forecast`;
@@ -84,7 +86,9 @@ export function Monitoring() {
             <div className="figure">
               <span className="figure__label">Overall, sales ran</span>
               <span className="figure__value">{biasText(monitoring.data.accuracy.bias)}</span>
-              <span className="figure__note">total units sold against the total forecast</span>
+              <span className="figure__note">
+                difference between total units sold and the total forecast, as a share of the forecast
+              </span>
             </div>
             <div className="figure">
               <span className="figure__label">Ranges held</span>
@@ -111,10 +115,14 @@ export function Monitoring() {
               <h2 className="panel__title" id="alerts-title">
                 Alerts
               </h2>
-              <span className="small muted">SKUs whose sales left the 90% range in two or more weeks</span>
+              <span className="small muted">
+                SKUs whose sales left the 90% range in the same direction in two or more weeks
+              </span>
             </div>
             {monitoring.data.alerts.length === 0 ? (
-              <EmptyState>No SKU has left its 90% range more than once. Nothing needs attention.</EmptyState>
+              <EmptyState>
+                No SKU has sold above its 90% range, or below it, in two or more of the weeks observed.
+              </EmptyState>
             ) : (
               <div className="table-wrap">
                 <table className="table table--sticky-first">

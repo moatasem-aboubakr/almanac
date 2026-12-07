@@ -24,6 +24,9 @@ URGENCY_SORT = "urgency"
 AT_RISK_PROBABILITY = 0.5
 """A SKU is at risk when it more likely than not runs out before an order placed now could arrive, a risk
 that ordering today cannot remove."""
+STALE_FORECAST_WEEKS = 8
+"""Recommendations of a run whose sales data ended more weeks ago than this carry a warning: their stock is
+netted against forecast demand for weeks that have already passed."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -229,7 +232,7 @@ def sku_detail(db: Session, access: OrgAccess, code: str) -> dict[str, Any]:
         }
     recommendation = db.get(Recommendation, (run.id, sku.id))
     if recommendation is not None:
-        detail["recommendation"] = _recommendation_dict(recommendation, sku, series)
+        detail["recommendation"] = _recommendation_dict(recommendation, sku, series, run)
     return detail
 
 
@@ -237,7 +240,15 @@ def _week_complete(period: date, end: date | None) -> bool:
     return end is not None and period + timedelta(days=6) <= end
 
 
-def _recommendation_dict(rec: Recommendation, sku: Sku, series: RunSeries | None) -> dict[str, Any]:
+def _recommendation_dict(
+    rec: Recommendation, sku: Sku, series: RunSeries | None, run: ForecastRun
+) -> dict[str, Any]:
+    """A recommendation with the stock position the run sized it from. Rows of runs made before that was
+    stored fall back to the catalogue's current stock, with ``stock_as_of`` null."""
+    if rec.on_hand is not None and rec.on_order is not None:
+        on_hand, on_order, stock_as_of = rec.on_hand, rec.on_order, run.finished_at
+    else:
+        on_hand, on_order, stock_as_of = sku.on_hand, sku.on_order, None
     return {
         "sku": sku.code,
         "name": sku.name,
@@ -245,8 +256,9 @@ def _recommendation_dict(rec: Recommendation, sku: Sku, series: RunSeries | None
         "model": series.model if series else None,
         "order_qty": float(rec.order_qty),
         "order_value": float(rec.order_value) if rec.order_value is not None else None,
-        "on_hand": float(sku.on_hand),
-        "on_order": float(sku.on_order),
+        "on_hand": float(on_hand),
+        "on_order": float(on_order),
+        "stock_as_of": stock_as_of,
         "inventory_position": float(rec.inventory_position),
         "projected_on_hand_at_arrival": rec.projected_on_hand_at_arrival,
         "cover_demand_mean": rec.cover_demand_mean,
@@ -327,20 +339,72 @@ def _recommendation_page(
     if order is None:
         raise InvalidInput("Sort by urgency, value or code.", details={"field": "sort"})
     rows = db.execute(query.order_by(*order).offset((page - 1) * page_size).limit(page_size)).all()
-    items = [_recommendation_dict(r, s, rs) for r, s, rs in rows]
+    items = [_recommendation_dict(r, s, rs, run) for r, s, rs in rows]
     total = (
         int(db.scalar(select(func.count()).select_from(query.subquery())) or 0) if count_total else len(items)
     )
     return Page(items, total, page, page_size)
 
 
-def recommendation_rows(db: Session, access: OrgAccess, run_id: uuid.UUID | None) -> list[dict[str, Any]]:
-    """All recommendations of a run (for export), most urgent first."""
+def weeks_since_data_end(data_end: date | None, today: date | None = None) -> int | None:
+    """Whole weeks between the Sunday that ends a run's last week of sales (``data_end`` is its Monday) and
+    ``today`` (UTC by default); 0 until a full week has passed."""
+    if data_end is None:
+        return None
+    today = today or datetime.now(UTC).date()
+    return max((today - (data_end + timedelta(days=6))).days // 7, 0)
+
+
+def stale_warning(data_end: date | None, weeks: int | None) -> str | None:
+    if data_end is None or weeks is None or weeks <= STALE_FORECAST_WEEKS:
+        return None
+    return (
+        f"This forecast uses sales up to {(data_end + timedelta(days=6)).isoformat()}, {weeks} weeks ago: "
+        "today's stock is netted against forecast demand for weeks that have already passed. Upload recent "
+        "sales and run a new forecast before ordering."
+    )
+
+
+def skipped_skus(db: Session, run: ForecastRun) -> list[dict[str, str]]:
+    """SKUs the run forecast but could not size an order for, with the reason, by code."""
+    reasons: dict[str, str] = ((run.report or {}).get("recommendations") or {}).get("skipped") or {}
+    if not reasons:
+        return []
+    ids = [uuid.UUID(sku_id) for sku_id in reasons]
+    codes: dict[uuid.UUID, str] = dict(
+        db.execute(select(Sku.id, Sku.code).where(Sku.org_id == run.org_id, Sku.id.in_(ids))).all()
+    )
+    rows = [
+        {"sku": codes[uuid.UUID(sku_id)], "reason": reason}
+        for sku_id, reason in reasons.items()
+        if uuid.UUID(sku_id) in codes
+    ]
+    return sorted(rows, key=lambda row: row["sku"])
+
+
+def recommendation_context(db: Session, run: ForecastRun | None) -> dict[str, Any]:
+    """What a page of recommendations needs besides its rows: the SKUs of the run that got none
+    (``skipped``), the forecast they come from (``forecast``) and a ``warning`` when its data is stale."""
+    if run is None:
+        return {"skipped": [], "forecast": None, "warning": None}
+    weeks = weeks_since_data_end(run.data_end)
+    return {
+        "skipped": skipped_skus(db, run),
+        "forecast": {"run_id": run.id, "data_end": run.data_end, "weeks_since_data_end": weeks},
+        "warning": stale_warning(run.data_end, weeks),
+    }
+
+
+def recommendation_rows(
+    db: Session, access: OrgAccess, run_id: uuid.UUID | None, *, include_all: bool = False
+) -> list[dict[str, Any]]:
+    """The purchase list of a run (for export), most urgent first: the SKUs to order, or with
+    ``include_all`` every recommendation, including those with nothing to order."""
     page, _ = recommendations(
         db,
         access,
         run_id=run_id,
-        only_reorder=False,
+        only_reorder=not include_all,
         search=None,
         sort=URGENCY_SORT,
         page=1,
@@ -418,15 +482,24 @@ def overview(db: Session, access: OrgAccess) -> dict[str, Any]:
             func.coalesce(func.sum(Recommendation.order_value).filter(Recommendation.order_qty > 0), 0),
         ).where(Recommendation.run_id == run.id)
     ).one()
+    weeks = weeks_since_data_end(run.data_end)
     result["active_run"] = {
         "id": run.id,
         "finished_at": run.finished_at,
         "data_end": run.data_end,
+        "weeks_since_data_end": weeks,
+        "warning": stale_warning(run.data_end, weeks),
         "n_series": run.n_series,
         "summary": run_summary(run.report),
     }
+    skipped = ((run.report or {}).get("recommendations") or {}).get("skipped") or {}
     result["counts"].update(
-        {"reorder_now": int(summary[0]), "at_risk": int(summary[1]), "order_value": float(summary[2])}
+        {
+            "reorder_now": int(summary[0]),
+            "at_risk": int(summary[1]),
+            "order_value": float(summary[2]),
+            "skipped": len(skipped),
+        }
     )
     result["forecast"] = [
         {"period": p, "mean": float(m)}
@@ -523,7 +596,9 @@ def monitoring(db: Session, access: OrgAccess) -> dict[str, Any]:
     errors = y - mean
     accuracy = {
         "wape": float(np.abs(errors).sum() / y.sum()) if y.sum() > 0 else None,
-        "bias": float(errors.sum() / y.sum()) if y.sum() > 0 else None,
+        # How far total sales ran above (positive) or below (negative) the total forecast, as a share of
+        # the forecast: sales of 150 against a forecast of 100 are 0.5, sales of 50 are -0.5.
+        "bias": float(errors.sum() / mean.sum()) if mean.sum() > 0 else None,
         "coverage_80": float(((y >= q[:, lo80]) & (y <= q[:, hi80])).mean()),
         "coverage_90": float(((y >= q[:, lo90]) & (y <= q[:, hi90])).mean()),
         "pairs": len(rows),

@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import binascii
 import ipaddress
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -55,17 +56,24 @@ class Settings(BaseSettings):
     environment: Environment = Field(description="development, test or production")
 
     database_url: str = Field(description="SQLAlchemy URL for the application role (almanac_app)")
-    database_admin_url: str | None = Field(
-        default=None, description="URL of the role that owns the schema; used only for migrations"
-    )
     database_pool_size: int = Field(default=10, ge=1, le=100)
     database_statement_timeout_ms: int = Field(default=15_000, ge=1_000)
+    worker_statement_timeout_ms: int = Field(
+        default=600_000,
+        ge=1_000,
+        description="Statement timeout of forecast reads and writes in the worker (whole organizations)",
+    )
 
     secret_key: SecretStr = Field(description="At least 32 random bytes; signs CSRF tokens")
     encryption_key: SecretStr = Field(description="Base64 of 32 random bytes; encrypts TOTP secrets")
 
     public_url: str = "http://localhost:8000"
     allowed_hosts: list[str] = ["localhost", "127.0.0.1"]
+    forwarded_allow_ips: str = Field(
+        default="127.0.0.1",
+        description="Comma-separated addresses or networks of the reverse proxy whose X-Forwarded-* "
+        "headers almanac-api trusts",
+    )
     cookie_secure: bool = True
     session_idle_minutes: int = Field(default=12 * 60, ge=5)
     session_absolute_days: int = Field(default=14, ge=1, le=90)
@@ -117,6 +125,23 @@ class Settings(BaseSettings):
             raise ValueError("encryption_key must decode to 32 bytes")
         return value
 
+    @field_validator("forwarded_allow_ips")
+    @classmethod
+    def _forwarded_allow_ips_format(cls, value: str) -> str:
+        # uvicorn treats an entry that is not an address as a literal that never matches, without an error;
+        # a placeholder would silently make every client share the proxy's address.
+        entries = [entry.strip() for entry in value.split(",")]
+        for entry in entries:
+            if entry == "*":
+                continue
+            try:
+                ipaddress.ip_network(entry, strict=False)
+            except ValueError as exc:
+                raise ValueError(
+                    f"forwarded_allow_ips must list IP addresses or networks, comma-separated, not {entry!r}"
+                ) from exc
+        return ",".join(entries)
+
     @model_validator(mode="after")
     def _one_smtp_tls_mode(self) -> Settings:
         if self.smtp_starttls and self.smtp_implicit_tls:
@@ -147,8 +172,7 @@ class Settings(BaseSettings):
             self.encryption_key_bytes, min_distinct=16
         ):
             problems.append("encryption_key looks like a published or non-random value; generate one")
-        if "*" in self.allowed_hosts:
-            problems.append("allowed_hosts must list the host names, not '*'")
+        problems += self._wildcard_problems()
         if not (self.smtp_starttls or self.smtp_implicit_tls) and not _is_loopback(self.smtp_host):
             problems.append(
                 "smtp_starttls or smtp_implicit_tls must be true unless smtp_host is a loopback address"
@@ -166,6 +190,14 @@ class Settings(BaseSettings):
             raise ValueError("unsafe production settings: " + "; ".join(problems))
         return self
 
+    def _wildcard_problems(self) -> list[str]:
+        problems: list[str] = []
+        if "*" in self.allowed_hosts:
+            problems.append("allowed_hosts must list the host names, not '*'")
+        if "*" in self.forwarded_allow_ips.split(","):
+            problems.append("forwarded_allow_ips must list the reverse proxy's address, not '*'")
+        return problems
+
     @property
     def billing_enabled(self) -> bool:
         return self.stripe_secret_key is not None
@@ -178,3 +210,10 @@ class Settings(BaseSettings):
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
     return Settings()
+
+
+def alembic_config_path() -> Path:
+    """The ``alembic.ini`` of this release: ``ALMANAC_ALEMBIC_CONFIG`` in the image (an installed package
+    has no source tree around it), otherwise the one in the source tree."""
+    configured = os.environ.get("ALMANAC_ALEMBIC_CONFIG")
+    return Path(configured) if configured else Path(__file__).resolve().parents[2] / "alembic.ini"

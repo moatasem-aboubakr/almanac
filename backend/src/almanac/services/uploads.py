@@ -2,12 +2,14 @@
 
 Receiving (API process): the start of the file must be UTF-8 text; the file is streamed to the blob store
 while it is hashed and recorded, with a ``process_upload`` job, in the caller's transaction. A file identical
-to an earlier upload of the same kind (same SHA-256) returns that upload instead; if it had failed, it is
-processed again.
+to an earlier upload of the same kind (same SHA-256) returns that upload instead; if it had failed, or is
+stuck pending or processing because its job died, it is processed again.
 
 Loading (worker): the job parses the file with :mod:`almanac.services.ingest` outside any transaction, then
 stores the outcome in one transaction that holds the organization's ingestion lock: SKUs are created or
-updated, stored demand in the file's date range is replaced, and the upload gets its status and report. A
+updated, stored demand in the file's date range is replaced for every SKU (not only the SKUs in the file),
+and the upload gets its status and report. SKU codes are matched without regard to letter case: a code
+that differs from a stored one only in case is that SKU, and keeps the stored spelling. A
 file with any error-severity issue, or one that would take the catalogue past the plan's SKU limit, stores
 nothing. Running the same job twice is harmless: a finished upload is left alone, and a half-done one is
 rolled back with its transaction.
@@ -23,11 +25,11 @@ from typing import Any, BinaryIO, Literal, cast
 
 import pandas as pd
 import psycopg
-from sqlalchemy import CursorResult, delete, func, insert, select, text
+from sqlalchemy import CursorResult, delete, exists, func, insert, or_, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
-from almanac.db.models import UPLOAD_KINDS, DemandDaily, Organization, Sku, Upload
+from almanac.db.models import UPLOAD_KINDS, DemandDaily, Job, Organization, Sku, Upload
 from almanac.errors import InvalidInput, NotFound
 from almanac.jobs import queue
 from almanac.security import ratelimit
@@ -156,10 +158,13 @@ def _record(
                 Upload.org_id == org_id, Upload.kind == kind, Upload.content_sha256 == digest
             )
         ).one()
-        if existing.status != "failed":
-            return existing, "existing"
-        _retry(db, access, existing)
-        return existing, "retried"
+        if existing.status == "failed" or (
+            existing.status in ("pending", "processing") and not _job_is_live(db, existing.id)
+        ):
+            # Failed, or stuck because its job died (for example a worker killed while processing it).
+            _retry(db, access, existing)
+            return existing, "retried"
+        return existing, "existing"
 
     upload = db.get(Upload, upload_id)
     assert upload is not None
@@ -176,8 +181,28 @@ def _record(
     return upload, "created"
 
 
+def _job_is_live(db: Session, upload_id: uuid.UUID) -> bool:
+    """Whether a worker is processing the upload's job or will pick it up (see ``runs._job_is_live``)."""
+    return bool(
+        db.scalar(
+            select(
+                exists().where(
+                    Job.kind == PROCESS_JOB,
+                    Job.payload["upload_id"].astext == str(upload_id),
+                    or_(
+                        Job.status == "queued",
+                        (Job.status == "running")
+                        & or_(Job.locked_until >= func.now(), Job.attempts < Job.max_attempts),
+                    ),
+                )
+            )
+        )
+    )
+
+
 def _retry(db: Session, access: OrgAccess, upload: Upload) -> None:
-    """Process a failed upload again when the same file is sent again (for example after a plan upgrade)."""
+    """Process a failed upload again when the same file is sent again (for example after a plan upgrade),
+    or one whose processing job died."""
     upload.status = "pending"
     upload.layout = None
     upload.row_count = None
@@ -245,8 +270,8 @@ def store_sales(db: Session, upload_id: uuid.UUID, result: ingest.SalesResult) -
         return
     assert result.date_from is not None
     assert result.date_to is not None
-    daily = result.daily
     existing = _existing_skus(db, upload.org_id)
+    daily = _with_stored_spelling(result.daily, existing)
     new_codes = [code for code in daily["sku"].unique().tolist() if code not in existing]
     active_after = sum(active for _, active in existing.values()) + len(new_codes)
     if active_after > PLAN_LIMITS[org.plan].max_skus:
@@ -257,20 +282,24 @@ def store_sales(db: Session, upload_id: uuid.UUID, result: ingest.SalesResult) -
 
     if new_codes:
         db.execute(insert(Sku), [{"id": uuid.uuid4(), "org_id": upload.org_id, "code": c} for c in new_codes])
-    db.execute(
-        delete(DemandDaily).where(
-            DemandDaily.org_id == upload.org_id,
-            DemandDaily.day >= result.date_from,
-            DemandDaily.day <= result.date_to,
-        ),
-        execution_options={"synchronize_session": False},
+    in_range = (
+        DemandDaily.org_id == upload.org_id,
+        DemandDaily.day >= result.date_from,
+        DemandDaily.day <= result.date_to,
     )
+    in_file = {existing[code][0] for code in daily["sku"].unique().tolist() if code in existing}
+    cleared = set(db.scalars(select(DemandDaily.sku_id).where(*in_range).distinct())) - in_file
+    removed = cast(
+        "CursorResult[Any]",
+        db.execute(delete(DemandDaily).where(*in_range), execution_options={"synchronize_session": False}),
+    ).rowcount
     _copy_demand(db, upload, daily)
+    report = _with_replacement(result.report, result.date_from, result.date_to, removed, len(cleared))
     _finish(
         db,
         upload,
         status="completed",
-        report=result.report,
+        report=report,
         error=None,
         layout=result.layout,
         rows=result.rows_read,
@@ -295,8 +324,21 @@ def store_catalog(db: Session, upload_id: uuid.UUID, result: ingest.CatalogResul
     if not result.ok:
         _finish_failed(db, upload, report, result.errors, layout=None, rows=result.rows_read)
         return
-    records = result.records
     existing = _existing_skus(db, upload.org_id)
+    records = result.records.assign(code=_stored_spelling(result.records["code"], existing))
+    repeated = records["code"].str.casefold().duplicated(keep=False)
+    if repeated.any():
+        issue = ingest.Issue(
+            "error",
+            "duplicate_sku",
+            "Some SKUs appear on more than one row, spelled with different letter case. SKU codes are "
+            "matched without regard to case, so keep one row per SKU.",
+            count=int(repeated.sum()),
+            examples=[{"sku": code} for code in records.loc[repeated, "code"].head(5)],
+        )
+        report["issues"] = [*report["issues"], issue.as_dict()]
+        _finish_failed(db, upload, report, (issue.message,), layout=None, rows=result.rows_read)
+        return
     known = records["code"].isin(existing.keys())
     stored_active = records["code"].map(lambda code: existing[code][1] if code in existing else True)
     active = (
@@ -381,6 +423,58 @@ def _lock_for_write(db: Session, upload_id: uuid.UUID) -> tuple[Upload, Organiza
 def _existing_skus(db: Session, org_id: uuid.UUID) -> dict[str, tuple[uuid.UUID, bool]]:
     rows = db.execute(select(Sku.code, Sku.id, Sku.is_active).where(Sku.org_id == org_id))
     return {code: (sku_id, is_active) for code, sku_id, is_active in rows}
+
+
+def _stored_spelling(codes: pd.Series, existing: dict[str, tuple[uuid.UUID, bool]]) -> pd.Series:
+    """Each code as the organization stores it when it matches a stored SKU without regard to letter case
+    (an exact match first, then an active SKU); other codes are returned unchanged."""
+    by_key: dict[str, str] = {}
+    for code in sorted(existing, key=lambda code: (not existing[code][1], code)):
+        by_key.setdefault(code.casefold(), code)
+    return codes.map(lambda code: code if code in existing else by_key.get(code.casefold(), code))
+
+
+def _with_stored_spelling(daily: pd.DataFrame, existing: dict[str, tuple[uuid.UUID, bool]]) -> pd.DataFrame:
+    """Daily demand with SKU codes in their stored spelling. Codes new to the organization that differ only
+    in case take the spelling used on most of the file's rows, and their rows are added up per day."""
+    codes = _stored_spelling(daily["sku"], existing)
+    keys = codes.str.casefold()
+    counts = pd.DataFrame({"key": keys, "code": codes}).value_counts().reset_index(name="rows")
+    majority = counts.sort_values(["key", "rows", "code"], ascending=[True, False, True])
+    majority = majority.drop_duplicates("key")
+    codes = keys.map(majority.set_index("key")["code"])
+    if codes.equals(daily["sku"]):
+        return daily
+    merged = daily.assign(sku=codes)
+    if not merged.duplicated(["sku", "day"]).any():
+        return merged
+    return (
+        merged.groupby(["sku", "day"], as_index=False, sort=True)
+        .agg(
+            quantity=("quantity", "sum"),
+            revenue=("revenue", lambda r: r.sum(min_count=1)),
+            stockout=("stockout", "any"),
+        )
+        .reset_index(drop=True)
+    )
+
+
+def _with_replacement(
+    report: dict[str, Any], date_from: date, date_to: date, removed: int, other_skus: int
+) -> dict[str, Any]:
+    """The sales report with what the upload replaced: stored demand of every SKU in its date range."""
+    replaced = {"rows_removed": removed, "skus_not_in_file": other_skus}
+    if not other_skus:
+        return report | {"replaced": replaced}
+    issue = ingest.Issue(
+        "info",
+        "replaced_other_skus",
+        f"This file replaced the stored sales of every SKU from {date_from.isoformat()} to "
+        f"{date_to.isoformat()}: {other_skus:,} SKUs that are not in it now have no sales on those dates. To "
+        "correct some SKUs only, upload a file with every SKU's sales for those dates.",
+        count=other_skus,
+    )
+    return report | {"replaced": replaced, "issues": [*report.get("issues", []), issue.as_dict()]}
 
 
 def _fail_over_limit(

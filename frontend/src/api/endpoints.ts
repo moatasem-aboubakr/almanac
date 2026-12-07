@@ -177,14 +177,16 @@ export const runs = {
 export const decisions = {
   recommendations: (slug: string, query: RecommendationQuery) =>
     request<RecommendationPage>(`${org(slug)}/recommendations`, { query: { ...query } }),
+  // POST, so the CSRF header is sent: exports are audited, so another site must not trigger one with a link.
   exportRecommendations: (slug: string, run?: string) =>
     download(
       `${org(slug)}/recommendations/export.csv`,
       `${slug}-purchase-list.csv`,
       run ? { run } : undefined,
+      "POST",
     ),
   exportForecasts: (slug: string, run?: string) =>
-    download(`${org(slug)}/forecasts/export.csv`, `${slug}-forecasts.csv`, run ? { run } : undefined),
+    download(`${org(slug)}/forecasts/export.csv`, `${slug}-forecasts.csv`, run ? { run } : undefined, "POST"),
   overview: (slug: string) => request<Overview>(`${org(slug)}/overview`),
   monitoring: (slug: string) => request<Monitoring>(`${org(slug)}/monitoring`),
 };

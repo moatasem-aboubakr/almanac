@@ -87,13 +87,22 @@ def recommendations(
         page=page,
         page_size=page_size,
     )
-    return {**_page(result), "run_id": used.id if used else None}
+    return {
+        **_page(result),
+        "run_id": used.id if used else None,
+        **insights.recommendation_context(db, used),
+    }
 
 
-@router.get("/recommendations/export.csv")
-def export_recommendations(db: DbDep, access: OrgDep, run: uuid.UUID | None = None) -> StreamingResponse:
+@router.post("/recommendations/export.csv", response_class=StreamingResponse)
+def export_recommendations(
+    db: DbDep, access: OrgDep, run: uuid.UUID | None = None, all: bool = False
+) -> StreamingResponse:
+    """The purchase list as CSV: the SKUs to order, or every recommendation with ``?all=true``. A POST, so
+    it needs the CSRF header: the export is audited, so another site must not be able to trigger it with a
+    link."""
     access.require(Permission.WRITE_DATA)
-    rows = insights.recommendation_rows(db, access, run)
+    rows = insights.recommendation_rows(db, access, run, include_all=all)
     audit.record(
         db, access.actor, "export.recommendations", org_id=access.org.id, details={"rows": len(rows)}
     )
@@ -108,8 +117,9 @@ def export_recommendations(db: DbDep, access: OrgDep, run: uuid.UUID | None = No
     )
 
 
-@router.get("/forecasts/export.csv")
+@router.post("/forecasts/export.csv", response_class=StreamingResponse)
 def export_forecasts(db: DbDep, access: OrgDep, run: uuid.UUID | None = None) -> StreamingResponse:
+    """Forecasts in long format as CSV; a POST for the same reason as the purchase list."""
     access.require(Permission.WRITE_DATA)
     levels, rows = insights.forecast_rows(db, access, run)
     audit.record(db, access.actor, "export.forecasts", org_id=access.org.id, details={"rows": len(rows)})

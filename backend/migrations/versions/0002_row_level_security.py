@@ -80,7 +80,9 @@ def upgrade() -> None:
         op.execute(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY")
 
     for table in PLAIN_TENANT_TABLES:
-        op.execute(f"CREATE POLICY tenant_isolation ON {table} USING (org_id = {ORG}) WITH CHECK (org_id = {ORG})")
+        op.execute(
+            f"CREATE POLICY tenant_isolation ON {table} USING (org_id = {ORG}) WITH CHECK (org_id = {ORG})"
+        )
 
     # A user sees the organizations they belong to; changes need that organization's context.
     op.execute(
@@ -89,7 +91,9 @@ def upgrade() -> None:
                 SELECT 1 FROM memberships m WHERE m.org_id = organizations.id AND m.user_id = {USER}))"""
     )
     op.execute(f"CREATE POLICY org_insert ON organizations FOR INSERT WITH CHECK (id = {ORG})")
-    op.execute(f"CREATE POLICY org_update ON organizations FOR UPDATE USING (id = {ORG}) WITH CHECK (id = {ORG})")
+    op.execute(
+        f"CREATE POLICY org_update ON organizations FOR UPDATE USING (id = {ORG}) WITH CHECK (id = {ORG})"
+    )
     op.execute(f"CREATE POLICY org_delete ON organizations FOR DELETE USING (id = {ORG})")
 
     op.execute(
@@ -116,7 +120,9 @@ def upgrade() -> None:
         f"""CREATE POLICY audit_select ON audit_events FOR SELECT USING (
               org_id = {ORG} OR (org_id IS NULL AND actor_user_id = {USER}))"""
     )
-    op.execute(f"CREATE POLICY audit_insert ON audit_events FOR INSERT WITH CHECK (org_id IS NULL OR org_id = {ORG})")
+    op.execute(
+        f"CREATE POLICY audit_insert ON audit_events FOR INSERT WITH CHECK (org_id IS NULL OR org_id = {ORG})"
+    )
 
 
 def _write_policies(table: str, prefix: str) -> None:

@@ -166,6 +166,16 @@ jobs:
           version: ${{ env.UV_VERSION }}
           python-version: ${{ env.PYTHON_VERSION }}
           enable-cache: false
+      # Regression check for S-30 (docs/security/SECURITY_REVIEW.md): a tag can be moved, a commit cannot.
+      - name: Third-party actions are pinned to a commit SHA
+        run: |
+          unpinned=$(grep -nE '^[[:space:]-]*uses:' .github/workflows/*.yml \
+            | grep -vE 'uses:[[:space:]]+[^@[:space:]]+@[0-9a-f]{40}([[:space:]]|$)' || true)
+          if [ -n "$unpinned" ]; then
+            echo "Pin these actions to a full commit SHA (with the version in a comment):" >&2
+            echo "$unpinned" >&2
+            exit 1
+          fi
       - name: Audit Python dependencies (runtime set from uv.lock)
         working-directory: backend
         run: |
@@ -234,7 +244,10 @@ jobs:
               # No mail is sent; production requires TLS towards a relay that is not on loopback.
               "ALMANAC_SMTP_HOST=smtp.invalid\n"
               "ALMANAC_SMTP_STARTTLS=true\n"
-              "ALMANAC_WEB_CONCURRENCY=1\n"
+              # Two uvicorn processes, so /metrics is checked in multiprocess mode (files under the /tmp tmpfs).
+              "ALMANAC_WEB_CONCURRENCY=2\n"
+              # The compose network gateway is not known yet; any valid address passes validation.
+              "ALMANAC_FORWARDED_ALLOW_IPS=127.0.0.1\n"
               "ALMANAC_FORECAST_THREADS=2\n"
           )
           EOF
@@ -273,6 +286,58 @@ jobs:
           test "$status" = 400
       - name: Worker is running
         run: test "$(docker compose ps --status running --quiet worker | wc -l)" -eq 1
+      # The hardened containers (read-only root, uid 10001, no capabilities, /tmp tmpfs) must do real work:
+      # upload processing and a forecast (LightGBM, statsforecast, blob storage on the volume).
+      - name: A forecast runs in the hardened containers
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          jar=$(mktemp)
+          base=http://localhost:8000/api/v1
+          email=smoke@example.com
+          password=$(python3 -c 'import secrets; print(secrets.token_urlsafe(18))')
+          csrf=""
+          call() {
+            local method=$1 path=$2
+            shift 2
+            curl --fail-with-body --silent --show-error --cookie "$jar" --cookie-jar "$jar" \
+              --header 'Content-Type: application/json' --header "X-CSRF-Token: $csrf" \
+              --request "$method" "$base$path" "$@"
+          }
+          call POST /auth/register \
+            --data "{\"email\":\"$email\",\"password\":\"$password\",\"display_name\":\"Smoke Test\"}"
+          # The verification email cannot be delivered here (smtp.invalid); confirm the address directly.
+          docker compose exec -T db psql --username=almanac --dbname=almanac -v ON_ERROR_STOP=1 \
+            --command "UPDATE users SET email_verified_at = now() WHERE email = '$email'"
+          csrf=$(call POST /auth/login --data "{\"email\":\"$email\",\"password\":\"$password\"}" | jq -r .csrf_token)
+          slug=$(call POST /orgs --data '{"name":"Smoke Test"}' | jq -r .slug)
+          call POST "/orgs/$slug/demo" > /dev/null
+          for _ in $(seq 120); do
+            statuses=$(call GET "/orgs/$slug/uploads" | jq -r '[.items[].status] | unique | join(",")')
+            [ "$statuses" = completed ] && break
+            [[ "$statuses" == *failed* ]] && { echo "upload failed" >&2; exit 1; }
+            sleep 2
+          done
+          test "$statuses" = completed
+          run=$(call POST "/orgs/$slug/runs" --data '{"horizon_weeks": 4}' | jq -r .id)
+          for _ in $(seq 300); do
+            status=$(call GET "/orgs/$slug/runs/$run" | jq -r .status)
+            case "$status" in
+              succeeded) break ;;
+              failed|cancelled) call GET "/orgs/$slug/runs/$run" >&2; exit 1 ;;
+            esac
+            sleep 2
+          done
+          echo "run $run: $status"
+          test "$status" = succeeded
+          test "$(call GET "/orgs/$slug/recommendations?filter=all" | jq -r .total)" -gt 0
+      - name: Metrics add up across the API processes
+        run: |
+          token=$(sed -n 's/^ALMANAC_METRICS_TOKEN=//p' .env)
+          metrics=$(curl --fail --silent --show-error --header "Authorization: Bearer $token" \
+            http://localhost:8000/metrics)
+          grep -q '^almanac_http_requests_total{.*route="/api/v1/orgs/{slug}/runs/{run_id}"' <<< "$metrics"
+          grep -q '^almanac_jobs{status="queued"}' <<< "$metrics"
       - name: Containers run with a read-only root filesystem
         run: |
           for service in api worker; do

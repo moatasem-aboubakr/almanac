@@ -154,6 +154,20 @@ def test_concurrent_run_starts_queue_only_one_run(app: FastAPI, admin_engine: En
             ),
             {"o": org_id, "s": sku_id, "d": date(2024, 1, 1)},
         )
+        connection.execute(  # the completed sales upload that covers the demand (runs need its dates)
+            text(
+                "INSERT INTO uploads (id, org_id, kind, filename, content_sha256, size_bytes, storage_key,"
+                " status, date_from, date_to) VALUES (:id, :o, 'sales', 's.csv', :sha, 1, 'x', 'completed',"
+                " :f, :t)"
+            ),
+            {
+                "id": uuid.uuid4(),
+                "o": org_id,
+                "sha": b"\0" * 32,
+                "f": date(2024, 1, 1),
+                "t": date(2024, 6, 30),
+            },
+        )
     uid = _user_id(owner)
     db1, acc1 = _org_session(uid, slug)
     db2, acc2 = _org_session(uid, slug)

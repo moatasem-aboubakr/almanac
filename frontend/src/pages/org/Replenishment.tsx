@@ -14,6 +14,7 @@ import { useNotify } from "../../components/Toasts";
 import { saveFile } from "../../lib/download";
 import { errorMessage } from "../../lib/errors";
 import { useDebounced } from "../../lib/useDebounced";
+import { SkippedSkusNotice, StaleForecastNotice } from "./ForecastNotices";
 import { RecommendationTable } from "./RecommendationTable";
 
 const SORTS: readonly RecommendationSort[] = ["urgency", "value", "code"];
@@ -64,6 +65,8 @@ export function Replenishment() {
   });
 
   const noRun = query.data && query.data.run_id === null;
+  const skuHref = (code: string) => `${base}/skus/${encodeURIComponent(code)}`;
+  const skipped = query.data?.skipped ?? [];
 
   return (
     <>
@@ -84,6 +87,15 @@ export function Replenishment() {
           <Link to={`${base}/replenishment`}>Show the active forecast</Link>
         </Notice>
       ) : null}
+      {query.data?.forecast ? (
+        <StaleForecastNotice
+          weeks={query.data.forecast.weeks_since_data_end}
+          dataEnd={query.data.forecast.data_end}
+          base={base}
+          canUpload={can(org, "write_data")}
+        />
+      ) : null}
+      <SkippedSkusNotice skipped={skipped} skuHref={skuHref} />
       <section className="panel" aria-label="Recommendations">
         <div className="toolbar" role="search">
           <TextField
@@ -152,7 +164,9 @@ export function Replenishment() {
             {debouncedSearch
               ? `No SKU matches “${debouncedSearch}”.`
               : filter === "reorder"
-                ? "Nothing needs ordering now: stock on hand and on order covers expected demand for every SKU."
+                ? skipped.length > 0
+                  ? "Nothing needs ordering now for the SKUs with an order suggestion: stock on hand and on order covers their expected demand."
+                  : "Nothing needs ordering now: stock on hand and on order covers expected demand for every SKU."
                 : "This forecast has no recommendations."}
           </EmptyState>
         ) : (
@@ -163,7 +177,7 @@ export function Replenishment() {
                 sort={sort}
                 onSort={(next) => update({ sort: next === "urgency" ? null : next, page: null })}
                 currency={org.currency}
-                skuHref={(code) => `${base}/skus/${encodeURIComponent(code)}`}
+                skuHref={skuHref}
               />
             </div>
             <Pagination

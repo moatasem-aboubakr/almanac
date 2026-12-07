@@ -64,6 +64,12 @@ readable only by the deploying user (`chmod 600`):
 Compose builds both database URLs itself from `deploy/.env`, so `.env` contains no database credentials.
 Use hex passwords (`python3 -c 'import secrets; print(secrets.token_hex(32))'`): they appear inside URLs.
 
+Values in both files are not taken literally. Compose expands `$VAR` and `${VAR}` in unquoted and
+double-quoted values of `.env` (it reads the file as an `env_file`) and of `deploy/.env`, strips quotes, and
+ends an unquoted value at ` #`. A value that contains `$`, ` #` or quotes, such as a provider's SMTP
+password, goes in single quotes (`ALMANAC_SMTP_PASSWORD='pa$word #1'`), which are read literally. The
+generated secrets above never contain these characters.
+
 Settings that production requires (the process refuses to start otherwise, see `Settings.check_production`
 in `backend/src/almanac/config.py`):
 
@@ -74,6 +80,7 @@ in `backend/src/almanac/config.py`):
 | `ALMANAC_ENCRYPTION_KEY` | base64 of 32 random bytes (same rules); back it up with the database, see the runbook |
 | `ALMANAC_PUBLIC_URL` | `https://<your host>` |
 | `ALMANAC_ALLOWED_HOSTS` | `["<your host>"]`; `"*"` is refused |
+| `ALMANAC_FORWARDED_ALLOW_IPS` | the reverse proxy's address (see below); `"*"` is refused. In every environment a value that is not a comma-separated list of IP addresses or networks (such as the template's placeholder) stops the API and the worker from starting |
 | `ALMANAC_COOKIE_SECURE` | `true` (default) |
 | `ALMANAC_MAIL_BACKEND` | `smtp` (default) with `ALMANAC_SMTP_*` set |
 | `ALMANAC_SMTP_STARTTLS` / `ALMANAC_SMTP_IMPLICIT_TLS` | one of them `true` unless `ALMANAC_SMTP_HOST` is a loopback address; the relay's certificate and host name are verified |
@@ -139,7 +146,8 @@ The API itself sends HSTS, CSP and the other security headers; the proxy should 
 
 ## First deployment
 
-1. Check out the release you are deploying (a tag) on the host, or copy `deploy/` and use a registry image.
+1. Check out the release you are deploying (a tag) on the host. The compose file and the templates come
+   from the checkout even when the image comes from a registry (the compose file's `build:` points at it).
 2. Create the settings files:
 
    ```sh
@@ -152,20 +160,30 @@ The API itself sends HSTS, CSP and the other security headers; the proxy should 
    ```sh
    make docker-build                                   # tags almanac:local, the compose default
    # or: set ALMANAC_IMAGE=registry.example.com/almanac:1.0.0 in deploy/.env, then
-   docker compose -f deploy/docker-compose.yml pull --ignore-buildable
+   docker compose -f deploy/docker-compose.yml pull db migrate api worker
    ```
+
+   Name the services: `pull --ignore-buildable` skips every Almanac service, because each also has a
+   `build:` section. This repository's CI builds the image only to test it; nothing publishes it to a
+   registry. To use a registry, build and push the tag yourself from the release checkout
+   (`docker build -f deploy/Dockerfile -t registry.example.com/almanac:<tag> . && docker push ...`).
 
 4. Start everything. On an empty volume PostgreSQL initialises, creates `almanac_app`, then `migrate`
    creates the schema, then `api` and `worker` start:
 
    ```sh
    docker compose -f deploy/docker-compose.yml up -d
-   docker compose -f deploy/docker-compose.yml ps          # api healthy, migrate exited (0)
-   curl -fsS https://almanac.example.com/readyz           # {"status":"ready","schema":"<revision>"}
+   docker compose -f deploy/docker-compose.yml ps --all    # api healthy, migrate exited (0)
+   # The proxy is not configured yet: ask the API directly, with a Host from ALMANAC_ALLOWED_HOSTS.
+   curl -fsS -H 'Host: almanac.example.com' http://127.0.0.1:8000/readyz
+   # {"status":"ready","schema":"<revision>","expected":"<revision>"}
    ```
 
-5. Configure the reverse proxy, then sign up through the web app and confirm the verification email
-   arrives.
+   `ps` without `--all` does not list `migrate`, which has exited by then.
+
+5. Configure the reverse proxy (it needs the compose network's gateway address, which exists only after
+   step 4), then check `https://almanac.example.com/readyz` through it, sign up through the web app and
+   confirm the verification email arrives.
 6. Schedule backups (RUNBOOK.md, "Backups") before any customer data arrives, and run a restore drill.
 
 For a local trial on plain http, use the `dev` profile and development settings in `.env`
@@ -181,20 +199,26 @@ targets.
 Releases apply migrations automatically: `up` re-runs `migrate` with the new image before replacing `api`
 and `worker`.
 
-1. Read the release notes for migration or configuration changes.
+1. Read what changed for operators. The project publishes no separate release notes, so read the
+   history between the deployed tag and the new one:
+   `git log --oneline <deployed-tag>..<tag> -- backend/migrations deploy .env.example docs/operations`.
 2. Take a backup (RUNBOOK.md, "Backups"); it is the rollback point if a migration has to be undone.
-3. Get the new image (`git checkout <tag> && make docker-build`, or change `ALMANAC_IMAGE` and `pull`).
+3. Get the new image (`git checkout <tag> && make docker-build`, or change `ALMANAC_IMAGE` and `pull` the
+   services as in step 3 of the first deployment).
 4. Apply:
 
    ```sh
    docker compose -f deploy/docker-compose.yml up -d
    docker compose -f deploy/docker-compose.yml logs migrate        # alembic output for this release
-   curl -fsS https://almanac.example.com/readyz                    # reports the new schema revision
+   curl -fsS https://almanac.example.com/readyz                    # "schema" equals "expected"
    ```
 
 While `migrate` runs, the previous `api` and `worker` keep serving against the migrated schema, so
 migrations are written expand-then-contract: add columns and tables in one release, stop using the old ones,
-drop them in a later release. A release whose notes say it breaks this needs a short stop instead:
+drop them in a later release. A new `NOT NULL` column keeps a server default for at least one release, so
+the previous image, which does not know the column, can still insert rows (0004 does this;
+`backend/tests/test_migrations.py` checks it). A release whose migrations break this needs a short stop
+instead:
 
 ```sh
 docker compose -f deploy/docker-compose.yml stop api worker
@@ -214,8 +238,12 @@ forecast that was interrupted restarts from the beginning.
   large catalogues. A worker killed for memory restarts, and its job is claimed again once the lease
   (`ALMANAC_JOB_LEASE_SECONDS`) expires; a job that keeps doing this is handled as in RUNBOOK.md,
   "Worker restarts in a loop".
-- **API**: raise `ALMANAC_WEB_CONCURRENCY` (uvicorn processes in the one container) and
-  `ALMANAC_API_MEMORY` together.
+- **API**: raise `ALMANAC_WEB_CONCURRENCY` (uvicorn processes in the one container, default 2) and
+  `ALMANAC_API_MEMORY` together. With more than one process, `almanac-api` puts Prometheus in multiprocess
+  mode: each process writes its request counters under `/tmp/almanac-metrics` (the container's own tmpfs,
+  emptied at every start, overridable with `PROMETHEUS_MULTIPROC_DIR`), and `/metrics` adds them up, so one
+  scrape covers every process in the container. Per-process metrics (`process_*`, `python_gc_*`) are not
+  reported in that mode.
 - **Database connections**: every process holds up to `2 x ALMANAC_DATABASE_POOL_SIZE` connections (pool
   plus overflow), opened on demand; PostgreSQL's default `max_connections` is 100. With the defaults, the API
   (2 processes) can reach 40 and each worker 20. Lower the pool size or raise `max_connections` (add
@@ -230,9 +258,9 @@ The application tier is stateless apart from blob storage, so more hosts work on
 | Blob storage | Every API and worker instance must read and write the same files: uploads are written by the API and read by a worker; snapshots are written by workers. Today the only backend is `LocalBlobStore` (a directory), so mount one shared filesystem (NFS, EFS, Filestore) at `/data` on every instance. An S3-compatible backend, planned in the architecture, removes this requirement. |
 | Database | One PostgreSQL 16 shared by all instances, ideally managed with point-in-time recovery. The application role must keep `NOBYPASSRLS` and own nothing. |
 | Migrations | Run `almanac-migrate` once per release from the deployment pipeline, never per instance. |
-| Load balancing | Any algorithm; sessions, rate-limit counters and the queue live in PostgreSQL, so no stickiness is needed. Health-check `GET /readyz`. |
+| Load balancing | Any algorithm; sessions, rate-limit counters and the queue live in PostgreSQL, so no stickiness is needed. Health-check `GET /readyz`: it answers 503 while the database's schema is older than the instance's release, so a new instance that starts before the pipeline's migration step stays out of rotation, while instances of the previous release stay ready after it. |
 | Workers | Run any number anywhere with database and storage access; the periodic maintenance job is deduplicated per 15-minute window, so several workers schedule it only once. |
-| Metrics | Scrape `/metrics` on each API instance; job-queue gauges are read from the database and are identical on every instance. |
+| Metrics | Scrape `/metrics` on each API instance (one scrape covers all of its processes); job-queue gauges are read from the database and are identical on every instance, so aggregate them with `max`, not `sum`. |
 | Secrets | Identical `.env` on every instance; a different `ALMANAC_SECRET_KEY` or `ALMANAC_ENCRYPTION_KEY` per instance breaks CSRF checks and two-factor login. |
 
 ## Observability
@@ -242,7 +270,9 @@ The application tier is stateless apart from blob storage, so more hosts work on
 - Metrics: `GET /metrics` (Prometheus, bearer `ALMANAC_METRICS_TOKEN`): request counts and latency by route,
   `almanac_jobs{status}` and `almanac_jobs_oldest_queued_seconds`. Alert on dead jobs above zero, the oldest
   queued job above 15 minutes, and 5xx rates.
-- Probes: `GET /healthz` (process up) and `GET /readyz` (database reachable and migrated).
+- Metrics are summed over the API processes of the container (see "Scaling on one host").
+- Probes: `GET /healthz` (process up) and `GET /readyz` (database reachable and at this release's schema
+  revision or a newer one; it reports `schema` and the `expected` head).
 
 ## CI
 
@@ -250,5 +280,9 @@ The application tier is stateless apart from blob storage, so more hosts work on
 request: backend lint, format, strict typing and tests against PostgreSQL 16; frontend lint, type check, tests
 and build; dependency audits (pip-audit on the locked runtime set, `npm audit --audit-level=high`) and a
 gitleaks scan; and an image build followed by a compose smoke test in production mode (migrations, health,
-readiness, SPA, security headers, trusted-host rejection, read-only root filesystem). Repositories owned by
+readiness, SPA, security headers, trusted-host rejection, read-only root filesystem, and a demo-data upload
+and forecast run end to end in the hardened containers, then `/metrics` across two API processes). The
+backend tests include `tests/test_migrations.py`: upgrade to head, downgrade to base and upgrade again on a
+throwaway database, `alembic check` for drift between the models and the migrations, and the readiness
+check against the head revision. CI does not publish images or write release notes. Repositories owned by
 an organization need a `GITLEAKS_LICENSE` secret for the gitleaks action.

@@ -28,12 +28,12 @@ history in `backend/migrations/versions/`; this page explains the intent.
 | `api_keys` | Machine credentials | `key_hash` unique; `prefix` shown in the UI; scope read or write |
 | `audit_events` | Append-only security and data-change log | index `(org_id, created_at desc)` |
 | `uploads` | Received files and their validation reports | unique `(org_id, kind, content_sha256)` makes uploads idempotent |
-| `skus` | Product catalogue and stock position | unique `(org_id, code)`; non-negative stock; lead time 0-52 weeks |
+| `skus` | Product catalogue and stock position | unique `(org_id, code)`; uploads match codes without regard to letter case (under the organization's ingestion lock), so case variants map to the stored spelling; non-negative stock; lead time 0-52 weeks |
 | `demand_daily` | Daily demand, sparse (days with sales or a stockout flag) | primary key `(org_id, sku_id, day)`; quantity non-negative |
 | `forecast_runs` | One forecasting job and its report | one active run per organization (partial unique index) |
 | `run_series` | Per-SKU outcome of a run: demand class, model, fallback, backtest error | primary key `(run_id, sku_id)` |
 | `forecast_values` | Weekly forecasts: mean and quantiles | primary key `(run_id, sku_id, step)` |
-| `recommendations` | Order recommendation per SKU per run | primary key `(run_id, sku_id)` |
+| `recommendations` | Order recommendation per SKU per run, with the stock position it was sized from (`on_hand`, `on_order`, lead time, review period; MOQ, pack size, service level and on-order ETA in `details`) | primary key `(run_id, sku_id)`; `on_hand`/`on_order` NULL for runs made before migration 0005 |
 
 ## Row-level security
 
@@ -55,7 +55,11 @@ of a bypass:
 | Security events with no organization (sign-in) | `audit_events` with `org_id IS NULL` are visible only to their own actor |
 
 Tables without a tenant column hold no tenant business data, and only the services that own them query
-them.
+them. Two tables carry an `org_id` without a policy, by design: `jobs` (the worker claims jobs of every
+organization; payloads hold only IDs) and `stripe_events` (processed webhook IDs). `tests/api/test_tenancy.py`
+reads `pg_class` and checks that every other table with an `org_id` column has row-level security enabled
+and forced with a policy, and that one tenant's context can neither see nor change another tenant's rows in
+any of them.
 
 ## Retention
 

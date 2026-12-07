@@ -3,7 +3,8 @@
 Delivery is at least once. A worker claims a job with ``FOR UPDATE SKIP LOCKED`` and holds a lease that it
 renews while working; if the worker dies, the lease expires and another worker claims the job again.
 Handlers must therefore be idempotent. Failed jobs are retried with exponential backoff up to
-``max_attempts``, then marked ``dead`` and kept for inspection.
+``max_attempts``, then marked ``dead`` and kept for inspection; the worker then runs the kind's dead-job
+hook (see :data:`almanac.jobs.worker.DeadHook`), also when the job died with a worker on its last attempt.
 """
 
 from __future__ import annotations
@@ -150,15 +151,20 @@ def complete(engine: Engine, job: ClaimedJob, worker: str, *, redact_payload: bo
 
 
 def fail(engine: Engine, job: ClaimedJob, worker: str, error: str, *, retryable: bool = True) -> str:
-    """Record a failure; retry with backoff while attempts remain. Returns the job's new status."""
+    """Record a failure; retry with backoff while attempts remain. Returns the job's new status, or
+    ``"lost"`` when another worker has taken the job over (its lease expired), which then owns it."""
     error = error[:2000]
     with engine.begin() as connection:
         if retryable and job.attempts < job.max_attempts:
             delay = min(BACKOFF_BASE_SECONDS * 2 ** (job.attempts - 1), BACKOFF_MAX_SECONDS)
-            connection.execute(_RETRY, {"id": job.id, "worker": worker, "delay": delay, "error": error})
-            return "queued"
-        connection.execute(_BURY, {"id": job.id, "worker": worker, "error": error})
-        return "dead"
+            result = connection.execute(
+                _RETRY, {"id": job.id, "worker": worker, "delay": delay, "error": error}
+            )
+            status = "queued"
+        else:
+            result = connection.execute(_BURY, {"id": job.id, "worker": worker, "error": error})
+            status = "dead"
+        return status if result.rowcount == 1 else "lost"
 
 
 def release(engine: Engine, job: ClaimedJob, worker: str) -> None:

@@ -1,14 +1,39 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 
 import { runs } from "../../api/endpoints";
 import { keys } from "../../api/queries";
 import type { Organization } from "../../api/types";
+import { can } from "../../app/hooks";
 import { Button } from "../../components/Button";
 import { ConfirmDialog } from "../../components/Dialog";
+import { Notice } from "../../components/Feedback";
 import { TextField } from "../../components/Field";
 import { ApiError } from "../../api/client";
+import { formatInteger } from "../../lib/format";
+
+/** Which runs use up the monthly quota, as the server counts them (services/runs.py). */
+export const QUOTA_RULE =
+  "Every run started in the calendar month (UTC) counts, including failed and cancelled runs.";
+
+/** A plan limit stops the run: say which, and where the plan can be changed. */
+function PlanLimitNotice({ org, title, children }: { org: Organization; title: string; children: string }) {
+  return (
+    <Notice tone="warning" title={title}>
+      <p>
+        {children}{" "}
+        {can(org, "manage_billing") ? (
+          <Link to={`/o/${encodeURIComponent(org.slug)}/settings/billing`}>
+            Change the plan in billing settings.
+          </Link>
+        ) : (
+          "Ask an owner to change the plan."
+        )}
+      </p>
+    </Notice>
+  );
+}
 
 function toNumber(value: string): number | null {
   const parsed = Number(value.trim());
@@ -63,6 +88,8 @@ export function StartRunButton({ org }: { org: Organization }) {
   };
 
   const runsLeft = org.limits.runs_per_month - org.usage.runs_this_month;
+  const limitError =
+    start.error instanceof ApiError && start.error.code === "plan_limit" ? start.error : null;
 
   return (
     <>
@@ -82,15 +109,26 @@ export function StartRunButton({ org }: { org: Organization }) {
         confirmLabel="Start forecast"
         pendingLabel="Starting…"
         pending={start.isPending}
-        error={errors.horizon || errors.level ? null : start.error}
+        error={errors.horizon || errors.level || limitError ? null : start.error}
         onConfirm={confirm}
         onClose={() => setOpen(false)}
       >
         <p className="muted">
           The run backtests the models on your history, forecasts every active SKU and sizes orders. It takes
           a few minutes for a few thousand SKUs.{" "}
-          {runsLeft > 0 ? `${runsLeft} of ${org.limits.runs_per_month} runs left this month.` : ""}
+          {runsLeft > 0
+            ? `${formatInteger(runsLeft)} of ${formatInteger(org.limits.runs_per_month)} runs left this month. ${QUOTA_RULE}`
+            : ""}
         </p>
+        {limitError ? (
+          <PlanLimitNotice org={org} title="The plan's limit is reached">
+            {limitError.message}
+          </PlanLimitNotice>
+        ) : runsLeft <= 0 ? (
+          <PlanLimitNotice org={org} title="No forecast runs left this month">
+            {`All ${formatInteger(org.limits.runs_per_month)} runs of this month are used, so a new run will be refused until the 1st. ${QUOTA_RULE}`}
+          </PlanLimitNotice>
+        ) : null}
         <TextField
           label="Forecast horizon, weeks"
           inputMode="numeric"

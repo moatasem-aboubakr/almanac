@@ -121,12 +121,3 @@ def invitation_email(to: str, link: str, *, org_name: str, inviter: str, role: s
             f"Accept the invitation:\n{link}\n\nThe invitation expires in 7 days.\n"
         ),
     )
-
-
-def run_finished_email(to: str, link: str, *, org_name: str, succeeded: bool) -> Email:
-    outcome = "is ready" if succeeded else "failed"
-    return Email(
-        to=to,
-        subject=f"Your Almanac forecast for {org_name} {outcome}",
-        text=f"The forecast run you started for {org_name} {outcome}.\n\nOpen it: {link}\n",
-    )

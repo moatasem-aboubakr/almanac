@@ -19,11 +19,13 @@ from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 from almanac.config import get_settings
 
 _CONTEXT_KEY = "almanac.db_context"
+_TIMEOUT_KEY = "almanac.statement_timeout_ms"
 _SET_CONTEXT = text(
     "SELECT set_config('app.org_id', :org_id, true), set_config('app.user_id', :user_id, true), "
     "set_config('app.api_key_hash', :api_key_hash, true), "
     "set_config('app.invite_token_hash', :invite_token_hash, true)"
 )
+_SET_TIMEOUT = text("SELECT set_config('statement_timeout', :ms, true)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,9 +86,18 @@ def get_context(session: Session) -> DbContext:
 
 
 @contextmanager
-def session_scope(context: DbContext | None = None) -> Iterator[Session]:
-    """A session that commits on success and rolls back on any exception."""
+def session_scope(
+    context: DbContext | None = None, *, statement_timeout_ms: int | None = None
+) -> Iterator[Session]:
+    """A session that commits on success and rolls back on any exception.
+
+    ``statement_timeout_ms`` replaces the connection's statement timeout (the API's short default) for
+    this session's transactions only; the worker passes its own, longer limit for whole-organization reads
+    and writes.
+    """
     session = get_sessionmaker()()
+    if statement_timeout_ms is not None:
+        session.info[_TIMEOUT_KEY] = int(statement_timeout_ms)
     set_context(session, context or DbContext())
     try:
         yield session
@@ -110,3 +121,6 @@ def _context_params(context: DbContext) -> dict[str, str]:
 @event.listens_for(Session, "after_begin")
 def _apply_context(session: Session, transaction: SessionTransaction, connection: Connection) -> None:
     connection.execute(_SET_CONTEXT, _context_params(get_context(session)))
+    timeout = session.info.get(_TIMEOUT_KEY)
+    if isinstance(timeout, int):
+        connection.execute(_SET_TIMEOUT, {"ms": str(timeout)})

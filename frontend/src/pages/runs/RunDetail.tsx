@@ -323,9 +323,7 @@ function RunBody({ run }: { run: Run }) {
                   <tbody>
                     {sums.map((row) => (
                       <tr key={row.weeks}>
-                        <th scope="row">
-                          {row.weeks} {row.weeks === 1 ? "week" : "weeks"}
-                        </th>
+                        <th scope="row">{formatWeeks(row.weeks)}</th>
                         <td className="num">{coverageText(row.c80, 0.8)}</td>
                         <td className="num">{coverageText(row.c90, 0.9)}</td>
                       </tr>

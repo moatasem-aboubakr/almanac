@@ -49,4 +49,53 @@ describe("accepting an invitation", () => {
     expect(new Set(previewed)).toEqual(new Set(["secret-invite-token"]));
     expect(router.state.location.search).toBe("");
   });
+
+  it("lets someone signed in with another address sign out and come back to the invitation", async () => {
+    let signedIn = true;
+    mockFetch({
+      "GET /auth/session": () =>
+        signedIn
+          ? {
+              body: {
+                user: {
+                  id: "u2",
+                  email: "grace@example.com",
+                  display_name: "Grace",
+                  mfa_enabled: false,
+                  recovery_codes_remaining: 0,
+                },
+                organizations: [],
+                csrf_token: "csrf",
+              },
+            }
+          : { status: 401, body: { error: { code: "unauthenticated", message: "Sign in." } } },
+      "POST /auth/logout": () => {
+        signedIn = false;
+        return { status: 204 };
+      },
+      "POST /invitations/preview": { body: PREVIEW },
+    });
+    const { router } = renderRoutes(
+      [
+        { path: "/invitations/accept", element: <AcceptInvitation /> },
+        { path: "/sign-in", element: <h1>Sign-in page</h1> },
+      ],
+      "/invitations/accept?token=other-invite-token",
+    );
+    const user = userEvent.setup();
+
+    await screen.findByText(/You are signed in as grace@example.com/);
+    expect(screen.queryByRole("button", { name: /Join as/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Sign out and continue as ada@example.com" }));
+
+    await screen.findByRole("heading", { name: "Sign-in page" });
+    const { pathname, search } = router.state.location;
+    expect(`${pathname}${search}`).toBe(`/sign-in?next=${encodeURIComponent("/invitations/accept")}`);
+    expect(signedIn).toBe(false);
+
+    // After signing in as the invited address, the invitation is still known in this tab.
+    signedIn = true;
+    await router.navigate("/invitations/accept", { replace: true });
+    await screen.findByRole("heading", { name: "Join Corner Shop" });
+  });
 });

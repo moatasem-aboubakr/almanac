@@ -5,6 +5,9 @@ Weeks start on Monday. A week is labelled by its Monday at midnight.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+from datetime import date, timedelta
+
 import numpy as np
 import pandas as pd
 
@@ -59,6 +62,32 @@ def daily_to_weekly(
         weekly = weekly.drop(columns="revenue")
     weekly[TARGET] = weekly[TARGET].astype("float64")
     return weekly, dropped_weeks
+
+
+def complete_weeks(data_start: pd.Timestamp, data_end: pd.Timestamp) -> tuple[pd.Timestamp, pd.Timestamp]:
+    """Mondays of the first and last complete weeks inside the calendar days ``data_start..data_end``: the
+    weeks :func:`daily_to_weekly` keeps. Raises ``ValueError`` when the range holds no complete week."""
+    first_full = week_start(pd.Series([data_start])).iloc[0]
+    if first_full < pd.Timestamp(data_start).normalize():
+        first_full += _ONE_WEEK
+    last_full = week_start(pd.Series([data_end])).iloc[0]
+    if last_full + pd.Timedelta(days=6) > pd.Timestamp(data_end).normalize():
+        last_full -= _ONE_WEEK
+    if last_full < first_full:
+        raise ValueError("the data does not cover a single complete week")
+    return first_full, last_full
+
+
+def coverage_gaps(ranges: Iterable[tuple[date, date]]) -> list[tuple[date, date]]:
+    """Calendar days between the first and last day of ``ranges`` that no range covers, as inclusive
+    ``(first_day, last_day)`` spans, oldest first. Ranges are inclusive and may overlap or touch."""
+    gaps: list[tuple[date, date]] = []
+    covered_to: date | None = None
+    for start, end in sorted(ranges):
+        if covered_to is not None and start > covered_to + timedelta(days=1):
+            gaps.append((covered_to + timedelta(days=1), start - timedelta(days=1)))
+        covered_to = end if covered_to is None else max(covered_to, end)
+    return gaps
 
 
 def regularize(rows: pd.DataFrame, *, end: pd.Timestamp) -> pd.DataFrame:

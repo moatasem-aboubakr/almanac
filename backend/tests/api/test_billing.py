@@ -221,8 +221,8 @@ def test_owner_checkout_uses_configured_price_and_tags_the_organization(
     assert params["subscription_data"] == {"metadata": {"org_id": org_id}}
     assert params["customer_email"] == "owner@example.com"
     assert "customer" not in params
-    assert params["success_url"] == f"http://localhost:8000/orgs/{slug}/billing?checkout=success"
-    assert params["cancel_url"].startswith("http://localhost:8000/")
+    assert params["success_url"] == f"http://localhost:8000/o/{slug}/settings/billing?checkout=success"
+    assert params["cancel_url"] == f"http://localhost:8000/o/{slug}/settings/billing?checkout=cancelled"
     # Starting a checkout grants nothing; only a verified webhook does.
     assert _state(owner, slug) == ("free", "none", 200)
     with admin_engine.connect() as connection:
@@ -285,7 +285,7 @@ def test_portal_needs_a_billing_account(app: FastAPI, stripe_env: None, fake_str
     assert response.status_code == 200, response.text
     assert response.json() == {"url": "https://billing.stripe.com/p/session/test_1"}
     assert fake_stripe.portal_calls == [
-        {"customer": "cus_1", "return_url": f"http://localhost:8000/orgs/{slug}/billing"}
+        {"customer": "cus_1", "return_url": f"http://localhost:8000/o/{slug}/settings/billing"}
     ]
 
 

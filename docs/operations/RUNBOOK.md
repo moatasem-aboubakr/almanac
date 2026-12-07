@@ -12,18 +12,22 @@ alias psql-owner='docker compose -f deploy/docker-compose.yml exec db psql -U al
 operations only, and prefer the product's own endpoints whenever one exists. Inside the `db` container
 local connections need no password.
 
-Compose names the volumes `almanac_pgdata` (database) and `almanac_storage` (uploads and run snapshots).
+Compose names the volumes `almanac_pgdata` (database) and `almanac_storage` (uploads and run snapshots):
+the project name, then the volume key. Never give a volume an explicit `name:` in the compose file; the
+project prefix is what keeps the restore drill's volumes apart from production's.
 
 ## Incident checks
 
 Work down the list; each step narrows the cause.
 
-1. **What is up?** `dc ps`: `api` should be `healthy`, `worker` `running`, `migrate` `exited (0)`.
+1. **What is up?** `dc ps --all`: `api` should be `healthy`, `worker` `running`, `migrate` `exited (0)`
+   (without `--all`, exited containers such as `migrate` are not listed).
    Restart loops show as `restarting`; `docker inspect --format '{{.State.OOMKilled}}' <container>` tells
    whether memory was the cause.
 2. **Is the API ready?** `curl -fsS -H 'Host: almanac.example.com' http://127.0.0.1:8000/readyz` (the
    `Host` header must be one of `ALMANAC_ALLOWED_HOSTS`, or the API answers 400). A 503 means the database
-   is down (`dc logs --tail 100 db`) or the schema is not migrated (`dc logs migrate`).
+   is down (`dc logs --tail 100 db`), or its schema is older than the running release (`dc logs migrate`;
+   the error's `details` give the database's `schema` and the `expected` revision).
 3. **Errors in the logs.** Users see a `request_id` in error responses; find the request with
    `dc logs --since 1h api | grep <request_id>`. Recent errors:
    `dc logs --since 30m api worker | grep -E '"level": "(error|critical)"'`.
@@ -37,7 +41,10 @@ Work down the list; each step narrows the cause.
    ```
 
    Connections near `max_connections` (100) point at too many workers or a pool leak (DEPLOYMENT.md,
-   "Scaling on one host"). Statements are cut off by `ALMANAC_DATABASE_STATEMENT_TIMEOUT_MS`.
+   "Scaling on one host"). Statements are cut off by `ALMANAC_DATABASE_STATEMENT_TIMEOUT_MS`, except a
+   forecast run's reads and writes in the worker, which cover a whole organization and use
+   `ALMANAC_WORKER_STATEMENT_TIMEOUT_MS` (default 10 minutes; a run that hits it fails with a message
+   naming the setting).
 5. **Disk.** `df -h /var/lib/docker` and `docker system df -v`. PostgreSQL stops accepting writes when its
    disk fills; free space, then check `dc logs db`.
 6. **The job queue.**
@@ -80,10 +87,18 @@ Find the cause in the worker logs (`grep '"job_id": <id>'`) and fix it first. Th
 | Kind | What the user sees | Action |
 |---|---|---|
 | `auth_email`, `invitation_email` | No email | Requeue. A new token is issued when the email is sent (ADR 008), so a retry never resends a stale link |
-| `process_upload` | Upload stuck in `pending` or `processing` | Requeue; processing an upload is idempotent |
-| `forecast_run` | Run stuck in `queued` ("waiting to retry"), which also blocks new runs (409) | Requeue, or let the user cancel the run (`POST /orgs/{slug}/runs/{id}/cancel`) and start a new one |
+| `process_upload` | The upload is `failed` with "could not be processed because of an internal error": when the job dies, the worker fails the upload (also when the job died with its worker, for example out of memory) | The user uploads the file again once the cause is fixed. Requeueing does nothing: the job skips an upload that is no longer `pending` or `processing` |
+| `forecast_run` | The run is `failed` (or `cancelled`, if the user had asked to cancel it): when the job dies (its last attempt failed, or its lease expired after the last attempt because the worker was killed), the worker finishes the run, so it no longer blocks new runs | The user starts a new run once the cause is fixed. Requeueing does nothing for a finished run. If a run still shows `queued` or `running` with its job dead (the worker logged `job.dead_hook_failed`, for example because the database was down), the user can cancel it (cancelling a run whose job is dead or gone finishes it), or fail it with the SQL in "Worker restarts in a loop" |
+| `cancel_subscription` | Nothing in the product (the organization is gone), but **Stripe keeps charging the customer** for the deleted organization | Act promptly. The job has no `org_id`; the subscription is in `payload ->> 'subscription_id'`. Requeue (cancelling an already cancelled or unknown subscription counts as done), or cancel that subscription in the Stripe dashboard and leave the job dead. Alert on dead jobs of this kind |
 | `purge_org_files` | Nothing; files of a deleted organization remain | Requeue |
 | `maintenance` | Nothing; the next one is scheduled within 15 minutes | Leave it |
+
+Dead `cancel_subscription` jobs:
+
+```sql
+SELECT id, payload ->> 'subscription_id' AS subscription, attempts, finished_at, left(last_error, 200)
+  FROM jobs WHERE kind = 'cancel_subscription' AND status = 'dead';
+```
 
 Requeue one job:
 
@@ -153,26 +168,58 @@ docker run --rm -v almanac_storage:/data:ro -v /var/backups/almanac:/backup alpi
 Run it monthly and after every change to this procedure. It restores into a separate compose project on
 the same host, so production keeps running. Record the date, the backup used and the time taken.
 
+The drill must be isolated from production in three ways: its own compose project **and its own volumes**,
+its own published port, and settings that cannot reach customers or Stripe. The restored database holds
+production's queued jobs; with production settings the drill's worker would email real users (links to
+production that do not work there) and call Stripe with the live key.
+
 1. Pick a backup pair (`almanac-<stamp>.dump`, `storage-<stamp>.tar.gz`) and the matching `.env` files.
-2. Start an empty database in a project called `almanac-drill`, publishing the API on another port:
+2. Write drill settings: production's `.env` without mail and billing, in development mode so console mail
+   is allowed. The file holds secrets; `mktemp` creates it readable only by you.
 
    ```sh
-   export ALMANAC_HTTP_BIND=127.0.0.1:8100
+   drill_env=$(mktemp)
+   grep -v -E '^ALMANAC_(ENVIRONMENT|MAIL_BACKEND|SMTP_[A-Z_]+|STRIPE_[A-Z_]+)=' .env > "$drill_env"
+   printf '%s\n' ALMANAC_ENVIRONMENT=development ALMANAC_MAIL_BACKEND=console >> "$drill_env"
+   export ALMANAC_ENV_FILE="$drill_env" ALMANAC_HTTP_BIND=127.0.0.1:8100
    alias drill='docker compose -p almanac-drill -f deploy/docker-compose.yml'
+   ```
+
+3. Check the isolation before starting anything: every volume must belong to the drill project, and
+   the api and worker must have no mail or Stripe settings.
+
+   ```sh
+   drill config --format json | jq -r '.volumes[].name'          # only almanac-drill_* names
+   drill config --format json | jq -r '.services.worker.environment | keys[]' | grep -E 'SMTP|STRIPE'  # nothing
+   ```
+
+   If a volume shows without the `almanac-drill_` prefix (an explicit `name:` in the compose file), stop:
+   the drill would open production's data.
+4. Start an empty database and restore into it:
+
+   ```sh
    drill up -d db
    drill exec -T db pg_restore -U almanac -d almanac --exit-on-error < /var/backups/almanac/almanac-<stamp>.dump
    ```
 
    The fresh `db` created `almanac_app` with the password from `deploy/.env`, so the restored grants
    apply to it.
-3. Restore the files:
+5. Park the restored queue, so the drill's worker runs none of production's pending jobs:
+
+   ```sh
+   drill exec -T db psql -U almanac -d almanac -c "UPDATE jobs SET status = 'dead', finished_at = now(),
+     last_error = 'parked by restore drill', locked_by = NULL, locked_until = NULL
+     WHERE status IN ('queued', 'running')"
+   ```
+
+6. Restore the files:
 
    ```sh
    docker run --rm -v almanac-drill_storage:/data -v /var/backups/almanac:/backup:ro alpine:3 \
      sh -c 'tar -C /data -xzf /backup/storage-<stamp>.tar.gz && chown -R 10001:10001 /data'
    ```
 
-4. Start the rest (`migrate` applies any migrations newer than the dump) and check it:
+7. Start the rest (`migrate` applies any migrations newer than the dump) and check it:
 
    ```sh
    drill up -d
@@ -184,7 +231,9 @@ the same host, so production keeps running. Record the date, the backup used and
 
    Compare the counts with production at the backup time, then sign in through an SSH tunnel to port 8100
    and open a SKU detail page (it reads forecast data) and an upload report (it reads the stored file).
-5. Tear down: `drill down --volumes`, `unset ALMANAC_HTTP_BIND`.
+   Mail the drill sends (for example a password reset you trigger) appears in `drill logs api worker`.
+8. Tear down: `drill down --volumes`, then `rm "$drill_env"` and
+   `unset ALMANAC_ENV_FILE ALMANAC_HTTP_BIND drill_env`.
 
 ## Restoring production
 
@@ -202,20 +251,25 @@ the same host, so production keeps running. Record the date, the backup used and
 3. Make sure `.env` and `deploy/.env` hold the secrets that were in use at backup time, then `dc up -d`
    and run the checks from step 4 of the drill against production.
 
-If the `db` volume itself is lost, remove it (`dc down`, `docker volume rm almanac_pgdata`), run
-`dc up -d db` so the init script recreates `almanac_app`, and restore as above.
+If the `db` volume itself is lost, remove it (`dc down`, then `docker volume rm` the volume the `db`
+service mounts: `almanac_pgdata`, or `almanac_pgdata17` after the major upgrade below; check with
+`dc config --format json | jq -r '.volumes[].name'`), run `dc up -d db` so the init script recreates
+`almanac_app`, and restore as above.
 
 ## Rollback
 
-**Application only** (the release added no migrations): go back to the previous image and recreate.
+**Application only**: go back to the previous image and recreate.
 
 ```sh
 git checkout <previous-tag> && make docker-build      # or set ALMANAC_IMAGE to the previous tag
 dc up -d
 ```
 
-Expand-then-contract migrations keep the previous release working against the newer schema, so this is the
-normal path even when the release did add migrations.
+This is also the normal path when the release added migrations, as long as they are expand-then-contract
+(DEPLOYMENT.md, "Upgrades"): new tables and columns only, every new `NOT NULL` column with a server default,
+nothing the previous release reads dropped or renamed. Check before relying on it:
+`git diff <previous-tag> <tag> -- backend/migrations`. If a migration breaks the rule, roll back the schema
+too (below).
 
 **Schema too**: downgrade with the image that contains the newer migrations, before switching images.
 Check the downgrade first: some drop columns or tables and lose the data written since the upgrade.
@@ -273,19 +327,28 @@ The data directory of one major version cannot be opened by the next, so a major
 to 17) is a dump and restore into a new volume. The old volume stays untouched as the way back.
 
 1. Take a backup (above) and stop writers: `dc stop api worker`, then `dc stop db`.
-2. In `deploy/docker-compose.yml`, change the `db` image to the new major version (pin its digest) and give
-   the database volume a new name:
+2. In `deploy/docker-compose.yml`, change the `db` image to the new major version (pin its digest) and
+   mount a new volume key instead of `pgdata`. Use a new key, never an explicit `name:`: compose prefixes
+   keys with the project name (`almanac_pgdata17` here, `almanac-drill_pgdata17` in the restore drill),
+   while an explicit name is shared by every project, so the drill would mount production's data:
 
    ```yaml
+   services:
+     db:
+       volumes:
+         - pgdata17:/var/lib/postgresql/data
+         - ./postgres/initdb:/docker-entrypoint-initdb.d:ro
    volumes:
-     pgdata:
-       name: almanac_pgdata_17
+     pgdata:      # the old data, kept as the way back
+     pgdata17:
+     storage:
    ```
 
 3. `dc up -d db` initialises the new volume and creates `almanac_app`. Restore the dump into it:
    `dc exec -T db pg_restore -U almanac -d almanac --exit-on-error < /var/backups/almanac/almanac-<stamp>.dump`.
 4. `dc up -d` and run the checks from step 4 of the restore drill.
 5. To go back, revert the compose change and `dc up -d`; the old volume `almanac_pgdata` still holds the
-   data as of step 1. Remove it only after the new version has run through a backup cycle.
+   data as of step 1. Remove it (and its `pgdata:` key) only after the new version has run through a
+   backup cycle.
 
 Dependabot is configured not to propose major PostgreSQL versions for this reason.

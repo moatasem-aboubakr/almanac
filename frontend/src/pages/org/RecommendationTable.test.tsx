@@ -15,6 +15,7 @@ const rec = (overrides: Partial<Recommendation>): Recommendation => ({
   order_value: 480,
   on_hand: 30,
   on_order: 10,
+  stock_as_of: "2026-11-30T09:15:00Z",
   inventory_position: 40,
   cover_demand_mean: 90,
   cover_demand_target: 140,
@@ -41,10 +42,10 @@ const rows = [
   }),
 ];
 
-function renderTable(sort: "urgency" | "value" | "code", onSort = vi.fn()) {
+function renderTable(sort: "urgency" | "value" | "code", onSort = vi.fn(), tableRows = rows) {
   renderPage(
     <RecommendationTable
-      rows={rows}
+      rows={tableRows}
       sort={sort}
       onSort={onSort}
       currency="USD"
@@ -99,5 +100,30 @@ describe("recommendation table", () => {
     expect(screen.getByText("Order 120 units now.")).toBeInTheDocument();
     expect(screen.getByText(/rounded up to the pack size of 12/)).toBeInTheDocument();
     expect(screen.getByText(/demand swings a lot/i)).toBeInTheDocument();
+  });
+
+  it("says when the stock figures were taken, since the catalogue may have changed after the run", async () => {
+    renderTable("urgency");
+    await userEvent.setup().click(screen.getByRole("button", { name: /Why\?.*MUG-BLUE/ }));
+    const explanation = screen.getByRole("table", { name: "Arithmetic behind the order for MUG-BLUE" });
+    expect(explanation).toHaveTextContent("On hand30 units");
+    expect(explanation).toHaveTextContent("On order10 units");
+    expect(screen.getByText(/^Stock as of .*2026.*, when the forecast ran\.$/)).toBeInTheDocument();
+  });
+
+  it("points each toggle at its detail row even when the SKU code has spaces", async () => {
+    renderTable("urgency", vi.fn(), [rec({ sku: "GIFT SET 2" }), rec({ sku: "GIFT SET 3" })]);
+    const user = userEvent.setup();
+    for (const code of ["GIFT SET 2", "GIFT SET 3"]) {
+      const toggle = screen.getByRole("button", { name: new RegExp(`Why\\?.*${code}`) });
+      await user.click(toggle);
+      const controls = toggle.getAttribute("aria-controls") ?? "";
+      expect(controls).not.toMatch(/\s/);
+      const detail = document.getElementById(controls);
+      expect(detail).not.toBeNull();
+      expect(within(detail!).getByRole("table")).toHaveAccessibleName(
+        `Arithmetic behind the order for ${code}`,
+      );
+    }
   });
 });

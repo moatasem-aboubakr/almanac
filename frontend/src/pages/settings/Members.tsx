@@ -13,7 +13,7 @@ import { SelectField, TextField } from "../../components/Field";
 import { useDocumentTitle } from "../../components/PageHeader";
 import { useNotify } from "../../components/Toasts";
 import { errorMessage } from "../../lib/errors";
-import { capitalize, formatDate, formatDateTime } from "../../lib/format";
+import { capitalize, formatDate, formatDateTime, formatInteger, plural } from "../../lib/format";
 import { useFieldErrors } from "../../lib/useFieldErrors";
 import { emailProblem } from "../../lib/validation";
 
@@ -29,6 +29,14 @@ export function assignableRoles(org: Pick<Organization, "role">, target?: Role):
   if (org.role === "owner") return ["owner", "admin", "analyst", "viewer"];
   if (org.role === "admin" && target !== "owner" && target !== "admin") return ["analyst", "viewer"];
   return [];
+}
+
+/** Seats in use; pending invitations hold a seat, as the server counts them against the member limit. */
+export function seatsText(org: Pick<Organization, "usage" | "limits" | "plan">): string {
+  const { members, pending_invitations: pending } = org.usage;
+  const used =
+    pending > 0 ? `${plural(members, "member")} + ${formatInteger(pending)} invited` : formatInteger(members);
+  return `${used} of ${formatInteger(org.limits.max_members)} seats on the ${capitalize(org.plan)} plan`;
 }
 
 export function MembersSettings() {
@@ -81,9 +89,7 @@ function MembersTable({ org }: { org: Organization }) {
         <h2 className="panel__title" id="members-title">
           Members
         </h2>
-        <span className="small muted">
-          {org.usage.members} of {org.limits.max_members} seats on the {capitalize(org.plan)} plan
-        </span>
+        <span className="small muted">{seatsText(org)}</span>
       </div>
       {members.isPending ? (
         <SkeletonRows rows={3} label="Loading members" />
@@ -204,6 +210,8 @@ function Invitations({ org }: { org: Organization }) {
     mutationFn: (id: string) => orgs.revokeInvitation(org.slug, id),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: keys.invitations(org.slug) });
+      // The seat count includes pending invitations.
+      await queryClient.invalidateQueries({ queryKey: keys.org(org.slug) });
       notify("Invitation withdrawn.");
     },
     onError: (error) => notify(errorMessage(error), "error"),

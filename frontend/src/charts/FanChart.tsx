@@ -18,7 +18,11 @@ function range(lo: number | null, hi: number | null): string {
   return lo === null || hi === null ? "–" : `${formatNumber(lo)}–${formatNumber(hi)}`;
 }
 
-function describePoint(point: FanCursorPoint, unit: string): string {
+const MEDIAN_LABEL = "Forecast median";
+
+const lower = (label: string) => label.charAt(0).toLowerCase() + label.slice(1);
+
+function describePoint(point: FanCursorPoint, unit: string, lineLabel: string): string {
   const parts = [formatWeek(point.period)];
   if (point.history) {
     parts.push(
@@ -26,7 +30,7 @@ function describePoint(point: FanCursorPoint, unit: string): string {
     );
   }
   if (point.forecast) {
-    parts.push(`forecast median ${formatNumber(point.forecast.median)} ${unit}`);
+    parts.push(`${lower(lineLabel)} ${formatNumber(point.forecast.median)} ${unit}`);
     if (point.forecast.lo90 !== null)
       parts.push(`90% range ${range(point.forecast.lo90, point.forecast.hi90)}`);
   }
@@ -35,7 +39,7 @@ function describePoint(point: FanCursorPoint, unit: string): string {
 }
 
 /** A plain-language summary of the whole chart, for its accessible name. */
-export function summarizeFan(input: FanInput, unit: string): string {
+export function summarizeFan(input: FanInput, unit: string, lineLabel = MEDIAN_LABEL): string {
   const weeks = input.history.length;
   const forecast = input.forecast;
   const parts: string[] = [];
@@ -45,7 +49,7 @@ export function summarizeFan(input: FanInput, unit: string): string {
     const first = forecast[0];
     const last = forecast[forecast.length - 1];
     parts.push(
-      `a ${forecast.length}-week forecast with a median of ${formatNumber(total / forecast.length)} ${unit} a week`,
+      `a ${forecast.length}-week forecast whose line (${lower(lineLabel)}) averages ${formatNumber(total / forecast.length)} ${unit} a week`,
     );
     if (first && last && first.lo90 !== null && last.hi90 !== null) {
       parts.push(
@@ -61,9 +65,17 @@ interface FanChartProps {
   description?: string;
   input: FanInput;
   unit?: string;
+  /** What the forecast line shows; the line is drawn from each point's `median`. */
+  lineLabel?: string;
 }
 
-export function FanChart({ title, description, input, unit = "units" }: FanChartProps) {
+export function FanChart({
+  title,
+  description,
+  input,
+  unit = "units",
+  lineLabel = MEDIAN_LABEL,
+}: FanChartProps) {
   const [ref, width] = useElementWidth<HTMLDivElement>();
   const frame: Frame = { width, height: HEIGHT, margin: MARGIN };
   const model = useMemo(
@@ -88,7 +100,7 @@ export function FanChart({ title, description, input, unit = "units" }: FanChart
       {model.medianPath ? (
         <li className="legend__item">
           <span className="legend__swatch legend__swatch--line legend__swatch--median" />
-          Forecast median
+          {lineLabel}
         </li>
       ) : null}
       {model.band50Path ? (
@@ -124,7 +136,7 @@ export function FanChart({ title, description, input, unit = "units" }: FanChart
             Sold
           </th>
           <th scope="col" className="num">
-            Forecast median
+            {lineLabel}
           </th>
           {hasBands ? (
             <>
@@ -165,7 +177,7 @@ export function FanChart({ title, description, input, unit = "units" }: FanChart
       description={description}
       legend={legend}
       table={table}
-      announcement={active ? describePoint(active, unit) : ""}
+      announcement={active ? describePoint(active, unit, lineLabel) : ""}
     >
       {(hintId) => (
         <div className="chart__canvas" ref={ref}>
@@ -175,7 +187,7 @@ export function FanChart({ title, description, input, unit = "units" }: FanChart
             height={HEIGHT}
             viewBox={`0 0 ${width} ${HEIGHT}`}
             role="img"
-            aria-label={summarizeFan(input, unit)}
+            aria-label={summarizeFan(input, unit, lineLabel)}
             aria-describedby={hintId}
             tabIndex={0}
             onKeyDown={cursor.onKeyDown}
@@ -236,7 +248,9 @@ export function FanChart({ title, description, input, unit = "units" }: FanChart
               ) : null}
               {active.forecast ? (
                 <>
-                  <p>Median {formatNumber(active.forecast.median)}</p>
+                  <p>
+                    {lineLabel} {formatNumber(active.forecast.median)}
+                  </p>
                   {active.forecast.lo50 !== null ? (
                     <p>50% range {range(active.forecast.lo50, active.forecast.hi50)}</p>
                   ) : null}

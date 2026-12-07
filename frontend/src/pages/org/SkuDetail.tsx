@@ -11,6 +11,7 @@ import { EmptyState, QueryError, SkeletonBlock } from "../../components/Feedback
 import { PageHeader } from "../../components/PageHeader";
 import {
   demandClassLabel,
+  fallbackText,
   formatCurrency,
   formatDate,
   formatNumber,
@@ -19,6 +20,7 @@ import {
   modelLabel,
   formatWeeks,
   formatWeekEnd,
+  plural,
 } from "../../lib/format";
 import { Explanation } from "./RecommendationTable";
 
@@ -101,7 +103,9 @@ export function SkuDetail() {
                     {sku.data.model.fallback ? (
                       <>
                         <dt>Fallback</dt>
-                        <dd className="text-warning">{sku.data.model.fallback}</dd>
+                        <dd className="text-warning">
+                          {fallbackText(sku.data.model.fallback, sku.data.model.model)}
+                        </dd>
                       </>
                     ) : null}
                     <dt>History used</dt>
@@ -123,36 +127,11 @@ export function SkuDetail() {
               </div>
               <div className="panel__body">
                 <dl className="kv">
-                  <FragmentRow label="Unit cost" value={formatCurrency(sku.data.unit_cost, org.currency)} />
                   <FragmentRow
-                    label="Lead time"
-                    value={
-                      sku.data.lead_time_weeks === null
-                        ? `${formatWeeks(org.default_lead_time_weeks)} (organization default)`
-                        : formatWeeks(sku.data.lead_time_weeks)
-                    }
+                    label="Unit cost"
+                    value={formatCurrency(sku.data.unit_cost, org.currency, { exact: true })}
                   />
-                  <FragmentRow
-                    label="Review period"
-                    value={
-                      sku.data.review_period_weeks === null
-                        ? `${formatWeeks(org.default_review_period_weeks)} (organization default)`
-                        : formatWeeks(sku.data.review_period_weeks)
-                    }
-                  />
-                  <FragmentRow
-                    label="Service level"
-                    value={
-                      sku.data.service_level === null
-                        ? `${formatPercent(org.default_service_level, 1)} (organization default)`
-                        : formatPercent(sku.data.service_level, 1)
-                    }
-                  />
-                  <FragmentRow label="On hand" value={`${formatNumber(sku.data.on_hand)} units`} />
-                  <FragmentRow
-                    label="On order"
-                    value={`${formatNumber(sku.data.on_order)} units${sku.data.on_order_eta ? `, due ${formatDate(sku.data.on_order_eta)}` : ""}`}
-                  />
+                  <CatalogueSettings sku={sku.data} />
                   <FragmentRow label="Minimum order" value={formatNumber(sku.data.moq)} />
                   <FragmentRow label="Pack size" value={formatNumber(sku.data.pack_size)} />
                 </dl>
@@ -161,6 +140,61 @@ export function SkuDetail() {
           </div>
         </div>
       )}
+    </>
+  );
+}
+
+/** A planning setting: the SKU's own value or the default, alongside what the active forecast used. */
+function settingText(own: string | null, used: string | null, orgDefault: string): string {
+  if (own !== null) return used !== null && used !== own ? `${own} (the active forecast used ${used})` : own;
+  return used !== null
+    ? `${used} (default used by the active forecast)`
+    : `${orgDefault} (organization default)`;
+}
+
+/** Current catalogue stock, with the figure the active forecast used when the two differ. */
+function stockText(current: string, used: string | null): string {
+  return used !== null && used !== current ? `${current} now; ${used} when the forecast ran` : current;
+}
+
+function CatalogueSettings({ sku }: { sku: SkuDetailData }) {
+  const org = useOrg();
+  const rec = sku.recommendation;
+  const units = (n: number) => `${formatNumber(n)} units`;
+  const level = (n: number) => formatPercent(n, 1);
+  const eta = sku.on_order_eta ? `, due ${formatDate(sku.on_order_eta)}` : "";
+  return (
+    <>
+      <FragmentRow
+        label="Lead time"
+        value={settingText(
+          sku.lead_time_weeks === null ? null : formatWeeks(sku.lead_time_weeks),
+          rec ? formatWeeks(rec.lead_time_weeks) : null,
+          formatWeeks(org.default_lead_time_weeks),
+        )}
+      />
+      <FragmentRow
+        label="Review period"
+        value={settingText(
+          sku.review_period_weeks === null ? null : formatWeeks(sku.review_period_weeks),
+          rec ? formatWeeks(rec.review_period_weeks) : null,
+          formatWeeks(org.default_review_period_weeks),
+        )}
+      />
+      <FragmentRow
+        label="Service level"
+        value={settingText(
+          sku.service_level === null ? null : level(sku.service_level),
+          // A cost-based order targets the cost ratio rather than a service level.
+          rec && rec.details.method !== "cost" ? level(rec.target_quantile) : null,
+          level(org.default_service_level),
+        )}
+      />
+      <FragmentRow label="On hand" value={stockText(units(sku.on_hand), rec ? units(rec.on_hand) : null)} />
+      <FragmentRow
+        label="On order"
+        value={`${stockText(units(sku.on_order), rec ? units(rec.on_order) : null)}${eta}`}
+      />
     </>
   );
 }
@@ -178,24 +212,27 @@ function ActualsNote({ sku }: { sku: SkuDetailData }) {
   const forecast = sku.forecast;
   if (!forecast) return null;
   const byPeriod = new Map(fanPoints(forecast.quantile_levels, forecast.points).map((p) => [p.period, p]));
+  let weeks = 0;
   let actual = 0;
-  let median = 0;
+  // Weekly averages add up to the average total; weekly medians would not add up to the median total.
+  let expected = 0;
   let outside = 0;
   for (const point of sku.actuals_since_forecast) {
     const f = byPeriod.get(point.period);
     if (!f) continue;
+    weeks += 1;
     actual += point.y;
-    median += f.median;
+    expected += f.mean;
     if (f.lo90 !== null && f.hi90 !== null && (point.y < f.lo90 || point.y > f.hi90)) outside += 1;
   }
-  const weeks = sku.actuals_since_forecast.length;
+  if (weeks === 0) return null;
   return (
     <p className="small muted">
-      Since the forecast: {formatNumber(actual)} units sold in {weeks} {weeks === 1 ? "week" : "weeks"}{" "}
-      against a median of {formatNumber(median)}.{" "}
+      Since the forecast: {formatNumber(actual)} units sold in {formatWeeks(weeks)} against a forecast average
+      of {formatNumber(expected)}.{" "}
       {outside === 0
         ? "Every week stayed inside the 90% range."
-        : `${outside} ${outside === 1 ? "week" : "weeks"} fell outside the 90% range.`}
+        : `${plural(outside, "week")} fell outside the 90% range.`}
     </p>
   );
 }

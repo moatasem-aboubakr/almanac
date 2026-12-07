@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { Fragment, useId, useState } from "react";
 import { Link } from "react-router";
 
 import type { Recommendation, RecommendationSort } from "../../api/types";
@@ -30,17 +30,20 @@ export function Explanation({ rec }: { rec: Recommendation }) {
           ))}
         </ul>
       </div>
-      <table className="arithmetic">
-        <caption className="visually-hidden">Arithmetic behind the order for {rec.sku}</caption>
-        <tbody>
-          {explanation.rows.map((row) => (
-            <tr key={row.label} className={row.total ? "total" : undefined}>
-              <td>{row.label}</td>
-              <td className="num">{row.value}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <div className="stack stack--sm">
+        <table className="arithmetic">
+          <caption className="visually-hidden">Arithmetic behind the order for {rec.sku}</caption>
+          <tbody>
+            {explanation.rows.map((row) => (
+              <tr key={row.label} className={row.total ? "total" : undefined}>
+                <td>{row.label}</td>
+                <td className="num">{row.value}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {explanation.stockAsOf ? <p className="small muted">{explanation.stockAsOf}</p> : null}
+      </div>
     </div>
   );
 }
@@ -48,6 +51,8 @@ export function Explanation({ rec }: { rec: Recommendation }) {
 /** Recommendations with server-side sorting; each row expands to show why its quantity was suggested. */
 export function RecommendationTable({ rows, sort, onSort, currency, skuHref }: RecommendationTableProps) {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  // SKU codes come from customers' files and may hold spaces, which an id (and aria-controls) cannot.
+  const idPrefix = useId();
   const toggle = (sku: string) =>
     setExpanded((current) => {
       const next = new Set(current);
@@ -99,9 +104,9 @@ export function RecommendationTable({ rows, sort, onSort, currency, skuHref }: R
         </tr>
       </thead>
       <tbody>
-        {rows.map((rec) => {
+        {rows.map((rec, index) => {
           const open = expanded.has(rec.sku);
-          const detailId = `why-${rec.sku}`;
+          const detailId = `${idPrefix}-why-${index}`;
           return (
             <Fragment key={rec.sku}>
               <tr className={open ? "is-expanded" : undefined}>

@@ -12,6 +12,7 @@ import { TextField } from "../../components/Field";
 import { QrCode } from "../../components/QrCode";
 import { useNotify } from "../../components/Toasts";
 import { saveFile } from "../../lib/download";
+import { plural } from "../../lib/format";
 import { useFieldErrors } from "../../lib/useFieldErrors";
 import { codeProblem } from "../../lib/validation";
 
@@ -165,8 +166,7 @@ function Manage({ user, onCodes }: { user: SessionUser; onCodes: (codes: string[
       <p>
         <span className="status status--active">On</span>{" "}
         <span className="muted">
-          {user.recovery_codes_remaining} unused recovery{" "}
-          {user.recovery_codes_remaining === 1 ? "code" : "codes"} left.
+          {plural(user.recovery_codes_remaining, "unused recovery code", "unused recovery codes")} left.
         </span>
       </p>
       {user.recovery_codes_remaining <= 2 ? (

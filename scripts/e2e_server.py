@@ -44,7 +44,7 @@ from almanac.api.app import create_app
 from almanac.cli import migrate
 from almanac.config import get_settings
 from almanac.db.session import get_engine
-from almanac.jobs.handlers import build_handlers
+from almanac.jobs.handlers import build_dead_hooks, build_handlers
 from almanac.jobs.worker import Worker
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -104,6 +104,7 @@ def _serve(port: int, outbox: Path) -> None:
         build_handlers(settings),
         lease_seconds=settings.job_lease_seconds,
         poll_seconds=settings.worker_poll_seconds,
+        on_dead=build_dead_hooks(settings),
     )
     worker_thread = threading.Thread(target=worker.run, name="e2e-worker", daemon=True)
     server = uvicorn.Server(

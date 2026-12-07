@@ -50,7 +50,6 @@ from almanac.services.audit import SYSTEM
 log = structlog.get_logger(__name__)
 
 PLAN_NAMES = {"free": "Free", "team": "Team", "business": "Business"}
-PAID_PLANS = ("team", "business")
 LIVE_STATUSES = frozenset({"active", "past_due"})
 
 _ACTIVE = frozenset({"active", "trialing"})
@@ -154,7 +153,8 @@ def _plan_for(settings: Settings, price_id: str) -> str | None:
 
 
 def _billing_url(settings: Settings, slug: str, query: str = "") -> str:
-    return f"{settings.public_url.rstrip('/')}/orgs/{slug}/billing{query}"
+    """The SPA's billing settings page (frontend/src/app/router.tsx: o/:slug > settings > billing)."""
+    return f"{settings.public_url.rstrip('/')}/o/{slug}/settings/billing{query}"
 
 
 def _log_stripe_error(action: str, exc: stripe.StripeError) -> None:

@@ -150,6 +150,15 @@ describe("error normalization", () => {
     expect(error.code).toBe("internal_error");
   });
 
+  it("treats the server's generic bad_request as a client error, not a failure on the server", () => {
+    const error = normalizeError(
+      400,
+      { error: { code: "bad_request", message: "Bad request." } },
+      new Headers(),
+    );
+    expect(error.code).toBe("invalid_input");
+  });
+
   it("reports a network failure as network_error", async () => {
     vi.stubGlobal(
       "fetch",

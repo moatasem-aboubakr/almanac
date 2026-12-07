@@ -28,7 +28,9 @@ x-image: &image
       max-file: "5"
 
 x-runtime: &runtime
-  env_file: ../.env
+  # ALMANAC_ENV_FILE exists for the restore drill (docs/operations/RUNBOOK.md), which must not send mail or
+  # call Stripe with the production settings.
+  env_file: ${ALMANAC_ENV_FILE:-../.env}
   environment:
     ALMANAC_DATABASE_URL: postgresql+psycopg://almanac_app:${ALMANAC_APP_DB_PASSWORD:?set ALMANAC_APP_DB_PASSWORD in deploy/.env}@db:5432/almanac
   volumes:

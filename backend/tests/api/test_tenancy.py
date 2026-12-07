@@ -10,7 +10,8 @@ from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.exc import DBAPIError, ProgrammingError
 
 from almanac.db.session import DbContext, session_scope
-from tests.api.helpers import create_org, new_browser, signup
+from tests.api.helpers import create_org, new_browser, run_jobs, signup
+from tests.api.test_runs import _org_with_data
 from tests.conftest import Database
 
 pytestmark = pytest.mark.db
@@ -137,3 +138,79 @@ def test_api_key_is_confined_to_its_organization(app: FastAPI) -> None:
     assert machine.get(f"/api/v1/orgs/{beta}", headers=headers).status_code == 404
     assert machine.get("/api/v1/auth/session", headers=headers).status_code == 401
     assert machine.patch(f"/api/v1/orgs/{alpha}", json={"name": "x"}, headers=headers).status_code == 403
+
+
+# Tables with an org_id that the application reads and writes without a tenant context, by design: the job
+# queue (the worker claims jobs of every organization) and the record of processed Stripe webhooks.
+NOT_TENANT_SCOPED = {"jobs", "stripe_events"}
+
+
+def test_every_tenant_table_has_forced_row_level_security_that_isolates_tenants(
+    app: FastAPI, admin_engine: Engine
+) -> None:
+    owner, beta_slug = _org_with_data(app, admin_engine)  # every kind of tenant row, through a real run
+    assert owner.post(f"/api/v1/orgs/{beta_slug}/runs", json={"horizon_weeks": 6}).status_code == 201
+    owner.post(f"/api/v1/orgs/{beta_slug}/invitations", json={"email": "x@example.com", "role": "viewer"})
+    owner.post(f"/api/v1/orgs/{beta_slug}/api-keys", json={"name": "etl", "scope": "read"})
+    run_jobs()
+    create_org(signup(new_browser(app), "alice@example.com"), "Alpha Goods")
+    org_ids = _org_ids(admin_engine)
+    alpha, beta = org_ids["alpha-goods"], org_ids[beta_slug]
+
+    with admin_engine.connect() as connection:  # type: ignore[attr-defined]
+        tables = {
+            name: (enabled, forced)
+            for name, enabled, forced in connection.execute(
+                text(
+                    "SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity FROM pg_class c"
+                    " JOIN pg_namespace n ON n.oid = c.relnamespace"
+                    " WHERE n.nspname = 'public' AND c.relkind = 'r'"
+                )
+            )
+        }
+        with_org_id = set(
+            connection.execute(
+                text(
+                    "SELECT table_name FROM information_schema.columns"
+                    " WHERE table_schema = 'public' AND column_name = 'org_id'"
+                )
+            ).scalars()
+        )
+        policies = set(connection.execute(text("SELECT tablename FROM pg_policies")).scalars())
+    protected = sorted(name for name, (enabled, _) in tables.items() if enabled)
+
+    # A new tenant table cannot be added without row-level security.
+    assert with_org_id - NOT_TENANT_SCOPED <= set(protected)
+    assert "organizations" in protected
+    for table in protected:
+        assert tables[table][1], f"{table}: row-level security is not forced (the owner would bypass it)"
+        assert table in policies, f"{table}: no policy (every row is hidden)"
+
+    for table in protected:
+        column = "id" if table == "organizations" else "org_id"
+        with admin_engine.connect() as connection:  # type: ignore[attr-defined]
+            others = connection.execute(
+                text(f"SELECT count(*) FROM {table} WHERE {column} = :b"),  # noqa: S608
+                {"b": beta},
+            ).scalar_one()
+        assert others > 0, f"{table}: seed rows of the other tenant to check it"
+        with session_scope(DbContext(org_id=alpha)) as db:
+            seen = db.execute(
+                text(f"SELECT count(*) FROM {table} WHERE {column} = :b"),  # noqa: S608
+                {"b": beta},
+            ).scalar_one()
+            assert seen == 0, f"{table}: another tenant's rows are visible"
+            can_update = db.execute(
+                text("SELECT has_table_privilege(current_user, :t, 'UPDATE')"), {"t": table}
+            ).scalar_one()
+            if can_update:
+                changed = db.execute(
+                    text(f"UPDATE {table} SET {column} = {column} WHERE {column} = :b"),  # noqa: S608
+                    {"b": beta},
+                ).rowcount
+                removed = db.execute(
+                    text(f"DELETE FROM {table} WHERE {column} = :b"),  # noqa: S608
+                    {"b": beta},
+                ).rowcount
+                assert (changed, removed) == (0, 0), f"{table}: another tenant's rows can be changed"
+            db.rollback()

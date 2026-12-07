@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 import uuid
+from importlib.metadata import version as package_version
 from pathlib import Path
 
 import structlog
@@ -12,6 +13,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from prometheus_client import Counter, Histogram
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -38,6 +40,18 @@ _CSP = (
 
 
 _INTERNAL_ERROR = ("internal_error", "Something went wrong on our side.")
+
+# Framework errors (no route, wrong method, ...) get the same envelope as the application's own errors.
+_HTTP_ERRORS: dict[int, tuple[str, str]] = {
+    400: ("bad_request", "The request could not be read."),
+    401: ("unauthenticated", "Sign in to continue."),
+    403: ("forbidden", "You do not have access to this."),
+    404: ("not_found", "Not found."),
+    405: ("method_not_allowed", "This method is not allowed here."),
+    409: ("conflict", "The request conflicts with the current state."),
+    429: ("rate_limited", "Too many attempts. Try again later."),
+    503: ("unavailable", "The service is unavailable. Try again in a minute."),
+}
 
 
 def _error_response(
@@ -134,7 +148,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     configure_logging(level=settings.log_level, json_output=settings.log_json)
     app = FastAPI(
         title="Almanac API",
-        version="1.0.0",
+        version=package_version("almanac"),  # one version, from backend/pyproject.toml
         description="Probabilistic demand forecasting and replenishment planning.",
         docs_url="/api/docs" if settings.environment != "production" else None,
         redoc_url=None,
@@ -152,6 +166,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             for err in exc.errors()
         ]
         return _error(422, "invalid_input", "Some fields are invalid.", request, {"fields": fields})
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+        default = (
+            _INTERNAL_ERROR if exc.status_code >= 500 else ("bad_request", "The request could not be read.")
+        )
+        code, message = _HTTP_ERRORS.get(exc.status_code, default)
+        response = _error(exc.status_code, code, message, request)
+        for name, value in (exc.headers or {}).items():
+            response.headers[name] = value
+        return response
 
     @app.exception_handler(RateLimited)
     async def _rate_limited(request: Request, exc: RateLimited) -> JSONResponse:
@@ -180,9 +205,9 @@ def _mount_frontend(app: FastAPI, dist: Path) -> None:
     app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
 
     @app.get("/{path:path}", include_in_schema=False)
-    def _spa(path: str) -> Response:
+    def _spa(path: str, request: Request) -> Response:
         if path.startswith("api/"):
-            return JSONResponse({"error": {"code": "not_found", "message": "Not found."}}, status_code=404)
+            return _error(404, *_HTTP_ERRORS[404], request)
         candidate = (dist / path).resolve()
         if (
             path

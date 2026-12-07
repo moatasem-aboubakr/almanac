@@ -15,7 +15,7 @@ export default defineConfig(
       globals: globals.browser,
       parserOptions: {
         projectService: {
-          allowDefaultProject: ["eslint.config.js", "playwright.config.ts"],
+          allowDefaultProject: ["eslint.config.js", "playwright.config.ts", "scripts/*.mjs"],
           // Files outside a tsconfig (the two above) get the Node-typed settings of the e2e suite.
           defaultProject: "e2e/tsconfig.json",
         },
@@ -48,4 +48,10 @@ export default defineConfig(
     rules: { "react-hooks/rules-of-hooks": "off" },
   },
   { files: ["eslint.config.js"], extends: [tseslint.configs.disableTypeChecked] },
+  {
+    // Node scripts in plain JavaScript (scripts/check-api-types.mjs reads JSON of unknown shape).
+    files: ["scripts/**/*.mjs"],
+    extends: [tseslint.configs.disableTypeChecked],
+    languageOptions: { globals: globals.node },
+  },
 );

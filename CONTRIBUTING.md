@@ -2,12 +2,15 @@
 
 ## Setup
 
-Requirements: Python 3.12 with [uv](https://docs.astral.sh/uv/), Node.js 24, and either Docker or the
-`pgserver` package (installed with the dev dependencies) for a local PostgreSQL.
+Requirements: Python 3.12 with [uv](https://docs.astral.sh/uv/) and Node.js 24. Docker is not needed for
+development: the local PostgreSQL comes from the `pgserver` package (installed with the dev dependencies),
+and the tests start their own throwaway one unless `ALMANAC_TEST_ADMIN_URL` points at an existing server
+(CI does this). Docker is only for the production-like stack (`make up`, see
+[DEPLOYMENT.md](docs/operations/DEPLOYMENT.md)).
 
 ```bash
 make setup      # backend and frontend dependencies
-make dev-db     # local PostgreSQL with migrations applied; prints the environment to export
+make dev-db     # local PostgreSQL with migrations applied; writes var/dev.env, which make api/worker load
 make api        # http://localhost:8000
 make worker     # background jobs
 make web        # http://localhost:5173, proxies /api to the API
@@ -21,7 +24,11 @@ On macOS, LightGBM needs the OpenMP runtime (`brew install libomp`).
 make lint typecheck test
 ```
 
-CI runs the same checks plus dependency audits, secret scanning and a container smoke test.
+CI runs the same checks plus dependency audits, secret scanning, an action-pinning check and a container
+smoke test. The backend tests include the migration round trip and `alembic check`
+(`backend/tests/test_migrations.py`); after changing `backend/src/almanac/db/models.py`, add a migration
+that makes them pass. `make test` includes the one `slow` test; skip it locally with
+`cd backend && uv run pytest -m 'not slow'`.
 
 ## Rules of the codebase
 

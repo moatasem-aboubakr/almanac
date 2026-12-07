@@ -267,8 +267,6 @@ export interface SkuRow {
   lead_time_weeks: number | null;
   unit_cost: number | null;
   weekly_mean_13w: number | null;
-  /** Listed in API.md; the current backend does not send it. */
-  last_sale?: ISODate | null;
   order_qty: number | null;
   stockout_probability: number | null;
   /** Chance of running out in the cover window if nothing is ordered now; ranks urgency. */
@@ -324,8 +322,12 @@ export interface Recommendation {
   model: string | null;
   order_qty: number;
   order_value: number | null;
+  /** Stock on hand the run used (its snapshot), not the catalogue's current value. */
   on_hand: number;
+  /** Stock on order the run used (its snapshot), not the catalogue's current value. */
   on_order: number;
+  /** When the run that used `on_hand` and `on_order` finished. */
+  stock_as_of: Timestamp | null;
   inventory_position: number;
   cover_demand_mean: number;
   cover_demand_target: number;
@@ -353,8 +355,25 @@ export interface RecommendationDetails {
   pack_size?: number;
 }
 
+/** A SKU of the run that got no recommendation, and why. */
+export interface SkippedSku {
+  sku: string;
+  reason: string;
+}
+
 export interface RecommendationPage extends Page<Recommendation> {
   run_id: string | null;
+  /** SKUs of the run that got no recommendation. */
+  skipped: SkippedSku[];
+  forecast: {
+    run_id: string;
+    /** The Monday of the last week of sales the run used. */
+    data_end: ISODate | null;
+    /** Whole weeks between the Sunday that ends the run's last week of sales and today (UTC). */
+    weeks_since_data_end: number | null;
+  } | null;
+  /** The server's wording of the out-of-date warning, when the forecast's sales ended over 8 weeks ago. */
+  warning?: string | null;
 }
 
 export interface SkuDetail {
@@ -488,10 +507,15 @@ export interface Overview {
     id: string;
     finished_at: Timestamp | null;
     data_end: ISODate | null;
+    /** Whole weeks between the Sunday that ends the run's last week of sales and today (UTC). */
+    weeks_since_data_end: number | null;
+    /** The server's wording of the out-of-date warning, when the forecast's sales ended over 8 weeks ago. */
+    warning?: string | null;
     n_series: number | null;
     summary: RunSummary | null;
   } | null;
-  counts: { skus: number; reorder_now?: number; at_risk?: number; order_value?: number };
+  /** The run-dependent counts are present only when there is an active run. */
+  counts: { skus: number; reorder_now?: number; at_risk?: number; order_value?: number; skipped?: number };
   history: ActualPoint[];
   forecast: { period: ISODate; mean: number; lower?: number; upper?: number }[];
   top_recommendations: Recommendation[];

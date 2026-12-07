@@ -49,6 +49,11 @@ class JobContext:
 Handler = Callable[[ClaimedJob, JobContext], bool]
 """A handler returns True when the job's payload should be redacted after success."""
 
+DeadHook = Callable[[ClaimedJob, str], None]
+"""Called with the job and the reason after a job of its kind is marked dead, whether its handler failed on
+the last attempt or the worker died during it (the lease expired and the handler never ran again). It
+records the failure on whatever the job was working on, so nothing stays "running" forever."""
+
 
 class Worker:
     def __init__(
@@ -58,9 +63,11 @@ class Worker:
         *,
         lease_seconds: int,
         poll_seconds: float,
+        on_dead: Mapping[str, DeadHook] | None = None,
     ) -> None:
         self.engine = engine
         self.handlers = handlers
+        self.on_dead = dict(on_dead or {})
         self.lease_seconds = lease_seconds
         self.poll_seconds = poll_seconds
         self.name = f"{socket.gethostname()}:{os.getpid()}"
@@ -87,11 +94,11 @@ class Worker:
         if job is None:
             return False
         if job.attempts > job.max_attempts:
-            queue.fail(self.engine, job, self.name, "lease expired after the last attempt", retryable=False)
+            self._fail(job, "lease expired after the last attempt", retryable=False)
             return True
         handler = self.handlers.get(job.kind)
         if handler is None:
-            queue.fail(self.engine, job, self.name, f"no handler for job kind {job.kind!r}", retryable=False)
+            self._fail(job, f"no handler for job kind {job.kind!r}", retryable=False)
             return True
 
         lease_lost = threading.Event()
@@ -109,10 +116,10 @@ class Worker:
         except LeaseLost:
             bound.warning("job.lease_lost")
         except Retryable as exc:
-            status = queue.fail(self.engine, job, self.name, str(exc))
+            status = self._fail(job, str(exc))
             bound.warning("job.failed", status=status, error=str(exc))
         except Exception as exc:
-            status = queue.fail(self.engine, job, self.name, f"{type(exc).__name__}: {exc}")
+            status = self._fail(job, f"{type(exc).__name__}: {exc}")
             bound.exception("job.error", status=status)
         else:
             queue.complete(self.engine, job, self.name, redact_payload=redact)
@@ -121,6 +128,18 @@ class Worker:
             finished.set()
             beat.join()
         return True
+
+    def _fail(self, job: ClaimedJob, error: str, *, retryable: bool = True) -> str:
+        """Record a failure; when the job is now dead, run its kind's :data:`DeadHook`."""
+        status = queue.fail(self.engine, job, self.name, error, retryable=retryable)
+        hook = self.on_dead.get(job.kind)
+        if status == "dead" and hook is not None:
+            try:
+                hook(job, error)
+            except Exception:
+                # The job is dead either way; the hook's failure is logged for an operator.
+                log.exception("job.dead_hook_failed", job_id=job.id, kind=job.kind)
+        return status
 
     def _heartbeat(self, job: ClaimedJob, finished: threading.Event, lease_lost: threading.Event) -> None:
         interval = self.lease_seconds / 3

@@ -7,7 +7,7 @@ import type { Overview as OverviewData } from "../../api/types";
 import { can, useOrg } from "../../app/hooks";
 import type { FanInput } from "../../charts/model";
 import { FanChart } from "../../charts/FanChart";
-import { EmptyState, QueryError, SkeletonBlock, SkeletonRows } from "../../components/Feedback";
+import { EmptyState, Notice, QueryError, SkeletonBlock, SkeletonRows } from "../../components/Feedback";
 import { PageHeader } from "../../components/PageHeader";
 import { StatusLabel } from "../../components/Status";
 import {
@@ -19,9 +19,13 @@ import {
   formatPercent,
   modelLabel,
   formatWeekEnd,
+  plural,
 } from "../../lib/format";
 import { riskLevel, riskText } from "../../lib/recommendation";
+import { StaleForecastNotice } from "./ForecastNotices";
 
+/** The overview line is the sum of the SKUs' weekly means (a sum of medians is not a median), drawn on the
+ * chart's central line; it is labelled as such. */
 function totalsInput(data: OverviewData): FanInput {
   return {
     history: data.history.map((p) => ({ period: p.period, y: p.y })),
@@ -121,8 +125,25 @@ function OverviewBody({
 }) {
   const run = data.active_run;
   const summary = run?.summary ?? null;
+  const skipped = data.counts.skipped ?? 0;
   return (
     <div className="stack stack--lg">
+      {run ? (
+        <StaleForecastNotice
+          weeks={run.weeks_since_data_end}
+          dataEnd={run.data_end}
+          base={base}
+          canUpload={canRun}
+        />
+      ) : null}
+      {run && skipped > 0 ? (
+        <Notice tone="warning">
+          <p>
+            {plural(skipped, "SKU")} got no order suggestion from the active forecast.{" "}
+            <Link to={`${base}/replenishment`}>See which and why</Link>
+          </p>
+        </Notice>
+      ) : null}
       <div className="figures">
         <div className="figure">
           <span className="figure__label">SKUs to reorder</span>
@@ -228,10 +249,11 @@ function OverviewBody({
               title="Total weekly demand"
               description={
                 run
-                  ? "Units sold across all SKUs, and the sum of the SKU forecasts."
+                  ? "Units sold across all SKUs, and the sum of the SKU forecasts' weekly averages (means)."
                   : "Units sold across all SKUs. Start a forecast to see the weeks ahead."
               }
               input={chartInput}
+              lineLabel="Sum of SKU forecasts (mean)"
             />
           </div>
         </section>

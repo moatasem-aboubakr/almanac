@@ -97,12 +97,24 @@ No Critical or High finding remains open.
 | S-27 | Low | config-deploy | 500 responses from the generic Exception handler carry no security headers (CSP, nosniff, X-Frame-Options, HSTS, X-Request-ID) | fixed, regression test |
 | S-28 | Low | config-deploy | Production settings check does not require ALMANAC_METRICS_TOKEN; /metrics is unauthenticated by default | fixed, regression test |
 | S-29 | Informational | config-deploy | Production gating fails open and its 'development value' detection is a 'dev' substring check that the repo's own test keys pass | fixed, regression test |
-| S-30 | Low | config-deploy | CI third-party actions pinned by mutable tag, including gitleaks-action, which receives GITHUB_TOKEN and GITLEAKS_LICENSE | fixed, regression test |
-| S-31 | Informational | config-deploy | ALMANAC_FORWARDED_ALLOW_IPS=* makes uvicorn take the left-most X-Forwarded-For entry from anyone who can reach port 8000 | fixed, regression test |
+| S-30 | Low | config-deploy | CI third-party actions pinned by mutable tag, including gitleaks-action, which receives GITHUB_TOKEN and GITLEAKS_LICENSE | fixed, CI check (see below) |
+| S-31 | Informational | config-deploy | ALMANAC_FORWARDED_ALLOW_IPS=* makes uvicorn take the left-most X-Forwarded-For entry from anyone who can reach port 8000 | fixed, regression test (see below) |
 | S-32 | Low | frontend | Cookie tossing can break every sign-in-page request, because the SPA falls back to the unprefixed almanac_csrf cookie and decodes it without a try/catch | fixed, regression test |
 | S-33 | Low | frontend | Org data export is a cookie-authenticated GET with side effects, so any site can trigger it with a top-level navigation and use up the hourly export quota | fixed, regression test |
 | S-34 | Informational | frontend | Invitation token is put back into the URL and browser history after useLinkToken removes it | fixed, regression test |
 | S-35 | Informational | frontend | API key secret and TOTP seed stay in the React Query mutation cache after the panel is dismissed | fixed, regression test |
 
 Proof-of-concept code and the per-finding evidence are kept out of the repository; the regression tests in
-`backend/tests` and `frontend/src` encode each fixed behaviour.
+`backend/tests` and `frontend/src` encode each fixed behaviour, with two exceptions in how the fix was
+first verified:
+
+- **S-30** is a CI configuration fix (every `uses:` in `.github/workflows` pinned to a full commit SHA),
+  which no unit test can exercise. It was verified by reading the workflow when it was fixed; a later
+  review found that no automated check guarded it, so the Security job now has a step, "Third-party
+  actions are pinned to a commit SHA", that fails on any action referenced by tag or branch (checked
+  against a copy of the workflow with gitleaks-action pinned to a tag).
+- **S-31** was first fixed in documentation only (`.env.example` and DEPLOYMENT.md warn against `*`), while
+  `almanac-api` still passed any value to uvicorn. A later review found that, and the fix is now in code:
+  `ALMANAC_FORWARDED_ALLOW_IPS` is a validated setting (IP addresses or networks only; production refuses
+  `*`), covered by `test_forwarded_allow_ips_must_be_addresses_or_networks` and
+  `test_production_refuses_to_trust_forwarded_headers_from_anyone` in `backend/tests/test_config.py`.

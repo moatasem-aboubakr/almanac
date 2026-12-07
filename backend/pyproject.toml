@@ -26,7 +26,6 @@ dependencies = [
   # forecasting engine
   "numpy>=2.2,<2.5",  # pandas 2.x (required by statsforecast) is not yet clean on numpy 2.5
   "pandas>=2.2",
-  "scipy>=1.15",
   "statsforecast>=2.1",
   "lightgbm>=4.6",
   "pyarrow>=20",
@@ -85,9 +84,9 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S105", "S106", "S311", "PLR0915", "PLR0912", "N802", "PLC0415", "E501"]  # fixtures import after configuring the environment; long SQL literals
-"migrations/**" = ["E501", "N999"]
-"src/almanac/cli.py" = ["PLC0415"]
-"src/almanac/api/routes/**" = ["PLR0917"]  # FastAPI routes receive their dependencies as parameters  # commands import their dependencies lazily to start fast
+"migrations/**" = ["E501", "N999", "S608"]  # DDL built from constant table names, never from input
+"src/almanac/cli.py" = ["PLC0415"]  # commands import their dependencies lazily to start fast
+"src/almanac/api/routes/**" = ["PLR0917"]  # FastAPI routes receive their dependencies as parameters
 
 [tool.mypy]
 python_version = "3.12"
@@ -98,7 +97,7 @@ mypy_path = "src"
 packages = ["almanac"]
 
 [[tool.mypy.overrides]]
-module = ["statsforecast.*", "lightgbm.*", "pyotp.*", "stripe.*", "pgserver.*", "scipy.*", "pyarrow.*"]
+module = ["statsforecast.*", "lightgbm.*", "pyotp.*", "stripe.*", "pgserver.*", "pyarrow.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
@@ -106,7 +105,7 @@ testpaths = ["tests"]
 addopts = "-ra --strict-markers --strict-config"
 markers = [
   "db: needs a PostgreSQL server (provided by the session fixture)",
-  "slow: long-running test, excluded from the quick suite",
+  "slow: long-running test; every run includes it, skip it locally with -m 'not slow'",
 ]
 filterwarnings = ["error::DeprecationWarning:almanac.*"]
 

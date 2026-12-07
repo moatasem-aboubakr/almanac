@@ -4,14 +4,18 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import exists, func, select, update
+import pandas as pd
+from sqlalchemy import exists, func, or_, select, update
 from sqlalchemy.orm import Session
 
-from almanac.db.models import DemandDaily, ForecastRun, Sku
+from almanac.db.models import DemandDaily, ForecastRun, Job, Sku, Upload
+from almanac.engine.calendar import complete_weeks, coverage_gaps
 from almanac.engine.types import DEFAULT_QUANTILES
 from almanac.errors import Conflict, InvalidInput, NotFound
 from almanac.jobs import queue
@@ -22,6 +26,62 @@ BACKTEST_WINDOWS = 4
 BACKTEST_STEP = 4
 SAMPLE_PATHS = 1000
 SEED = 20261207
+FORECAST_JOB = "forecast_run"
+TOLERATED_GAP_DAYS = 6
+"""Days between sales uploads that no upload covers are counted as days without sales. A longer gap could
+hide whole weeks of real demand, so it blocks forecasting until it is uploaded (see
+:func:`sales_coverage`)."""
+
+
+@dataclass(frozen=True, slots=True)
+class SalesCoverage:
+    """The calendar days the organization's completed sales uploads cover."""
+
+    start: date
+    end: date
+    gaps: list[tuple[date, date]]
+    """Days between ``start`` and ``end`` that no upload covers, as inclusive spans, oldest first."""
+
+    @property
+    def blocking_gaps(self) -> list[tuple[date, date]]:
+        return [(a, b) for a, b in self.gaps if (b - a).days + 1 > TOLERATED_GAP_DAYS]
+
+
+def sales_coverage(db: Session, org_id: uuid.UUID) -> SalesCoverage | None:
+    """Union of the date ranges of the organization's completed sales uploads; None without any."""
+    rows = db.execute(
+        select(Upload.date_from, Upload.date_to).where(
+            Upload.org_id == org_id, Upload.kind == "sales", Upload.status == "completed"
+        )
+    )
+    ranges = [(start, end) for start, end in rows if start is not None and end is not None]
+    if not ranges:
+        return None
+    return SalesCoverage(
+        start=min(a for a, _ in ranges), end=max(b for _, b in ranges), gaps=coverage_gaps(ranges)
+    )
+
+
+def describe_gaps(gaps: Sequence[tuple[date, date]]) -> str:
+    spans = [a.isoformat() if a == b else f"{a.isoformat()} to {b.isoformat()}" for a, b in gaps[:5]]
+    more = f" and {len(gaps) - 5} more" if len(gaps) > 5 else ""
+    return "; ".join(spans) + more
+
+
+def gap_message(gaps: Sequence[tuple[date, date]]) -> str:
+    return (
+        f"No sales upload covers {describe_gaps(gaps)}. Upload the sales for those dates (a file with zero "
+        "quantities if nothing sold) so the gap is not read as weeks without demand, then start the forecast."
+    )
+
+
+def complete_week_count(coverage: SalesCoverage) -> int:
+    """Complete Monday-to-Sunday weeks between the first and last covered day (0 when there are none)."""
+    try:
+        first, last = complete_weeks(pd.Timestamp(coverage.start), pd.Timestamp(coverage.end))
+    except ValueError:
+        return 0
+    return (last - first).days // 7 + 1
 
 
 def start(
@@ -37,8 +97,18 @@ def start(
         raise InvalidInput(
             "The service level must be between 50% and 99.9%.", details={"field": "service_level"}
         )
-    if not db.scalar(select(exists().where(DemandDaily.org_id == org.id))):
+    coverage = sales_coverage(db, org.id)
+    if coverage is None or not db.scalar(select(exists().where(DemandDaily.org_id == org.id))):
         raise InvalidInput("Upload sales history before starting a forecast.")
+    if coverage.blocking_gaps:
+        raise InvalidInput(gap_message(coverage.blocking_gaps))
+    weeks = complete_week_count(coverage)
+    if weeks <= horizon:
+        raise InvalidInput(
+            f"The sales history covers {weeks} complete weeks; a {horizon}-week forecast needs at least "
+            f"{horizon + 1} to be tested. Choose a shorter horizon or upload more history.",
+            details={"field": "horizon_weeks"},
+        )
     lock_org(db, org.id)
     busy = db.scalar(
         select(func.count())
@@ -87,7 +157,7 @@ def start(
     db.add(run)
     db.flush()
     queue.enqueue(
-        db, "forecast_run", {"run_id": str(run.id)}, org_id=org.id, max_attempts=2, dedupe_key=f"run:{run.id}"
+        db, FORECAST_JOB, {"run_id": str(run.id)}, org_id=org.id, max_attempts=2, dedupe_key=_job_key(run.id)
     )
     audit.record(db, access.actor, "run.created", org_id=org.id, target_type="forecast_run", target_id=run.id)
     return run
@@ -124,12 +194,14 @@ def cancel(db: Session, access: OrgAccess, run_id: uuid.UUID) -> ForecastRun:
     )
     if run is None:
         raise NotFound("Forecast run not found.")
-    if run.status == "queued":
-        run.status = "cancelled"
-        run.stage = "cancelled"
-        run.finished_at = datetime.now(UTC)
-    elif run.status == "running":
+    if run.status in ("queued", "running"):
+        # The flag also stops a worker that claims the run later, or one whose save is in flight.
         run.cancel_requested = True
+        if run.status == "queued" or not _job_is_live(db, run.id):
+            # Nothing is working on it (a running run whose job died stays running otherwise).
+            run.status = "cancelled"
+            run.stage = "cancelled"
+            run.finished_at = datetime.now(UTC)
     else:
         raise Conflict(f"A {run.status} run cannot be cancelled.")
     audit.record(
@@ -170,3 +242,27 @@ def set_active(db: Session, org_id: uuid.UUID, run_id: uuid.UUID) -> None:
     )
     db.flush()
     db.execute(update(ForecastRun).where(ForecastRun.id == run_id).values(is_active=True))
+
+
+def _job_key(run_id: uuid.UUID) -> str:
+    return f"run:{run_id}"
+
+
+def _job_is_live(db: Session, run_id: uuid.UUID) -> bool:
+    """Whether a worker is working on the run's job or will pick it up: the job is queued, or running with
+    a valid lease, or running with an expired lease but attempts left (it is then claimed again)."""
+    return bool(
+        db.scalar(
+            select(
+                exists().where(
+                    Job.kind == FORECAST_JOB,
+                    Job.dedupe_key == _job_key(run_id),
+                    or_(
+                        Job.status == "queued",
+                        (Job.status == "running")
+                        & or_(Job.locked_until >= func.now(), Job.attempts < Job.max_attempts),
+                    ),
+                )
+            )
+        )
+    )

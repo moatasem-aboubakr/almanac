@@ -2,7 +2,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 
-import { invitations } from "../../api/endpoints";
+import { setCsrfToken } from "../../api/client";
+import { auth, invitations } from "../../api/endpoints";
 import { keys, sessionQuery } from "../../api/queries";
 import { Button } from "../../components/Button";
 import { FormError, Notice, Spinner } from "../../components/Feedback";
@@ -39,6 +40,16 @@ export function AcceptInvitation() {
       pending.token = null;
       await queryClient.invalidateQueries({ queryKey: keys.session });
       void navigate(`/o/${encodeURIComponent(slug)}`, { replace: true });
+    },
+  });
+
+  // Signed in as someone else: sign out here and come back to this page (the token stays in memory).
+  const switchAccount = useMutation({
+    mutationFn: auth.logout,
+    onSettled: () => {
+      setCsrfToken(null);
+      queryClient.clear();
+      void navigate(`/sign-in?next=${encodeURIComponent(HERE)}`, { replace: true });
     },
   });
 
@@ -84,19 +95,24 @@ export function AcceptInvitation() {
           {user.email !== invite.email ? (
             <Notice tone="warning">
               You are signed in as {user.email}. The invitation was sent to {invite.email}; sign in with that
-              address to accept it.
+              address to accept it. This invitation is kept while you switch accounts in this tab.
             </Notice>
           ) : null}
           <FormError error={accept.error} />
           <div className="form-actions">
-            <Button
-              variant="primary"
-              disabled={user.email !== invite.email}
-              pending={accept.isPending}
-              onClick={() => accept.mutate()}
-            >
-              {accept.isPending ? "Joining…" : `Join as ${capitalize(invite.role)}`}
-            </Button>
+            {user.email !== invite.email ? (
+              <Button
+                variant="primary"
+                pending={switchAccount.isPending}
+                onClick={() => switchAccount.mutate()}
+              >
+                {switchAccount.isPending ? "Signing out…" : `Sign out and continue as ${invite.email}`}
+              </Button>
+            ) : (
+              <Button variant="primary" pending={accept.isPending} onClick={() => accept.mutate()}>
+                {accept.isPending ? "Joining…" : `Join as ${capitalize(invite.role)}`}
+              </Button>
+            )}
           </div>
         </>
       ) : (

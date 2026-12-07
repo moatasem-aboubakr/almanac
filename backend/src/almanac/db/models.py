@@ -485,6 +485,9 @@ class Recommendation(Base):
     )
     org_id: Mapped[uuid.UUID] = _org_fk()
     order_qty: Mapped[Decimal] = mapped_column(Numeric(14, 3), nullable=False)
+    # The stock position the run used (NULL for runs made before it was stored).
+    on_hand: Mapped[Decimal | None] = mapped_column(Numeric(14, 3))
+    on_order: Mapped[Decimal | None] = mapped_column(Numeric(14, 3))
     target_quantile: Mapped[float] = mapped_column(Float, nullable=False)
     inventory_position: Mapped[Decimal] = mapped_column(Numeric(14, 3), nullable=False)
     projected_on_hand_at_arrival: Mapped[float] = mapped_column(Float, nullable=False)
@@ -498,19 +501,3 @@ class Recommendation(Base):
     review_period_weeks: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     order_value: Mapped[Decimal | None] = mapped_column(Numeric(24, 2))  # unit_cost x order_qty
     details: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
-
-
-TENANT_TABLES: tuple[str, ...] = (
-    "memberships",
-    "invitations",
-    "api_keys",
-    "uploads",
-    "skus",
-    "demand_daily",
-    "forecast_runs",
-    "run_series",
-    "forecast_values",
-    "recommendations",
-)
-"""Tables whose rows belong to exactly one organization through ``org_id`` (policies are created by the
-migrations; ``organizations`` and ``audit_events`` have their own policies)."""

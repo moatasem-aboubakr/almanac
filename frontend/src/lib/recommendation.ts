@@ -1,5 +1,5 @@
 import type { DemandClass, Recommendation } from "../api/types";
-import { formatNumber, formatPercent } from "./format";
+import { formatDateTime, formatNumber, formatPercent, formatWeeks } from "./format";
 
 export type RiskLevel = "high" | "medium" | "low";
 
@@ -29,6 +29,8 @@ export interface Explanation {
   headline: string;
   reasons: string[];
   rows: { label: string; value: string; total?: boolean }[];
+  /** When the stock figures were taken: the run's snapshot, which the catalogue may have moved on from. */
+  stockAsOf: string | null;
 }
 
 /** The arithmetic behind a recommendation, written out in plain words. */
@@ -47,8 +49,8 @@ export function explain(rec: Recommendation): Explanation {
 
   const reasons: string[] = [
     lead > 0
-      ? `An order placed now arrives in ${lead} ${lead === 1 ? "week" : "weeks"}, then has to last ${review} ${review === 1 ? "week" : "weeks"} until the next order arrives.`
-      : `An order placed now arrives this week and has to last ${review} ${review === 1 ? "week" : "weeks"}.`,
+      ? `An order placed now arrives in ${formatWeeks(lead)}, then has to last ${formatWeeks(review)} until the next order arrives.`
+      : `An order placed now arrives this week and has to last ${formatWeeks(review)}.`,
     `${review === 1 ? "In that week" : `In those ${review} weeks`}, demand averages ${units(rec.cover_demand_mean)}; in ${level} of simulated outcomes it stays at or under ${units(rec.cover_demand_target)}.`,
   ];
   reasons.push(
@@ -84,7 +86,7 @@ export function explain(rec: Recommendation): Explanation {
     {
       label:
         lead > 0
-          ? `Expected on the shelf when the order arrives (after ${lead === 1 ? "1 week" : `${lead} weeks`} of sales)`
+          ? `Expected on the shelf when the order arrives (after ${formatWeeks(lead)} of sales)`
           : "Expected on the shelf when the order arrives",
       value: units(rec.projected_on_hand_at_arrival),
     },
@@ -97,5 +99,8 @@ export function explain(rec: Recommendation): Explanation {
       : []),
     { label: "Order", value: units(rec.order_qty), total: true },
   ];
-  return { headline, reasons, rows };
+  const stockAsOf = rec.stock_as_of
+    ? `Stock as of ${formatDateTime(rec.stock_as_of)}, when the forecast ran.`
+    : null;
+  return { headline, reasons, rows, stockAsOf };
 }

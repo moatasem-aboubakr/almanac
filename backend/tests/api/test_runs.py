@@ -124,6 +124,10 @@ def test_run_end_to_end_produces_forecasts_and_recommendations(app: FastAPI, adm
     recs = browser.get(f"/api/v1/orgs/{slug}/recommendations?filter=all").json()
     assert recs["total"] == 12
     assert recs["run_id"] == run_id
+    assert recs["forecast"]["run_id"] == run_id
+    assert recs["forecast"]["data_end"] == run["data_end"]
+    assert isinstance(recs["forecast"]["weeks_since_data_end"], int)
+    assert recs["skipped"] == []
     urgency = [r["stockout_probability_without_order"] for r in recs["items"]]
     assert urgency == sorted(urgency, reverse=True)
     for row in recs["items"]:
@@ -143,13 +147,23 @@ def test_exports_are_csv_and_require_write_permission(app: FastAPI, admin_engine
     browser, slug = _org_with_data(app, admin_engine)
     browser.post(f"/api/v1/orgs/{slug}/runs", json={"horizon_weeks": 6})
     run_jobs()
-    response = browser.get(f"/api/v1/orgs/{slug}/recommendations/export.csv")
+    # Exports are audited, so they are CSRF-protected POSTs: a link or a forged form does nothing.
+    for kind in ("recommendations", "forecasts"):
+        assert browser.get(f"/api/v1/orgs/{slug}/{kind}/export.csv").status_code == 405
+        forged = browser.client.post(f"/api/v1/orgs/{slug}/{kind}/export.csv")
+        assert forged.status_code == 403, kind
+    with admin_engine.connect() as connection:
+        audited = connection.execute(
+            text("SELECT count(*) FROM audit_events WHERE action LIKE 'export.%'")
+        ).scalar_one()
+    assert audited == 0
+    response = browser.post(f"/api/v1/orgs/{slug}/recommendations/export.csv")
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/csv")
     rows = list(csv.DictReader(io.StringIO(response.text)))
     assert len(rows) == 12
     assert {"sku", "order_qty", "stockout_probability"} <= set(rows[0])
-    forecasts = list(csv.reader(io.StringIO(browser.get(f"/api/v1/orgs/{slug}/forecasts/export.csv").text)))
+    forecasts = list(csv.reader(io.StringIO(browser.post(f"/api/v1/orgs/{slug}/forecasts/export.csv").text)))
     assert forecasts[0][:4] == ["sku", "week", "step", "mean"]
     assert len(forecasts) == 1 + 12 * 6
 
