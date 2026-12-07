@@ -10,6 +10,8 @@ functions. Data contracts are in `backend/src/almanac/engine/types.py`.
 |---|---|
 | `calendar.py` | Week alignment (weeks start on Monday), daily-to-weekly aggregation, partial-week trimming, `regularize()` |
 | `cleaning.py` | Order-line cleaning into daily demand, with a `CleaningReport` |
+| `censoring.py` | Demand estimates for out-of-stock (censored) weeks before forecasting |
+| `seasonality.py` | Yearly seasonal factors pooled over all series; deseasonalize a panel, reseasonalize forecasts |
 | `classify.py` | Syntetos-Boylan-Croston classification and history statistics |
 | `metrics.py` | Point, probabilistic and business metrics |
 | `backtest.py` | Rolling-origin splits and the backtest runner |
@@ -62,6 +64,25 @@ Input columns: `sku`, `timestamp`, `quantity`, optional `order_id`, `unit_price`
 6. Flag (not drop) lines whose quantity exceeds 20 times the SKU's 95th-percentile line quantity.
 
 Output: daily demand (`series_id`, `date`, `quantity`, `revenue`) and a `CleaningReport`.
+
+### censoring
+
+`impute_censored(panel, *, half_width=6)`: for each week with `in_stock = False`, `y` becomes the larger of
+its sales and the mean of the same series' in-stock weeks within `half_width` weeks on either side (only
+rows of the given panel, so a panel cut at an origin uses nothing after it). Weeks with no in-stock
+neighbour keep their sales; flags are kept. On the VN2 development replay it is compared with using sales
+as demand (research/results/vn2/SUMMARY.md).
+
+### seasonality
+
+`pooled_seasonal_factors(panel, *, window=52, min_periods=26, floor=0.1)`: one multiplicative factor per
+ISO week (1..53). Each week's level is the mean `y` of the series active that week (out-of-stock weeks
+left out); the factor is the mean over years of level / centred 52-week moving average, normalised to
+average 1 over weeks 1..52, floored at `floor`; week 53 borrows week 52 when unobserved.
+`deseasonalize(panel, factors)` divides `y` by its week's factor; `seasonal_multipliers(last_period,
+horizon, factors)` gives the factors of the forecast weeks, to multiply point forecasts, quantiles or
+sample paths of a deseasonalized forecast. Not part of `forecast()` itself; on VN2 it is applied around
+it (research/results/vn2/SUMMARY.md).
 
 ### classify
 
@@ -125,7 +146,12 @@ Uncertainty is added the same way to every point model, from that model's own ba
 4. Per-step quantiles and lead-time sums are read from the paths.
 
 Calibration must be validated out of sample: residual pools from earlier origins, coverage measured on a
-later origin, for single steps and for multi-week sums.
+later origin, for single steps and for multi-week sums. A target over the first `k` weeks after the test
+origin `t` only draws from the first `k` steps of vectors whose origin `o` satisfies `o + k <= t`, so no
+pooled actual falls in the scored weeks; targets without such an origin are not scored (with origins 4
+weeks apart, weeks 13 and the 13-week sum are not). Coverage uses the randomized PIT (`pit_hits`), so ties
+at a quantile (zero demand at a zero quantile) count in proportion; the closed (`y <= q`) and open
+(`y < q`) conventions are reported next to it.
 
 ### inventory
 

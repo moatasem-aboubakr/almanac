@@ -1,0 +1,1727 @@
+{
+  "environment": {
+    "timestamp": "2026-12-07T05:34:24+00:00",
+    "platform": "macOS-26.7.1-arm64-arm-64bit",
+    "machine": "arm64",
+    "processor": "arm",
+    "cpu_count": 10,
+    "python": "3.12.13",
+    "packages": {
+      "numpy": "2.4.6",
+      "pandas": "2.3.3",
+      "scipy": "1.18.1",
+      "statsforecast": "2.1.1",
+      "lightgbm": "4.7.0",
+      "torch": "2.15.0",
+      "chronos-forecasting": "3.0.0"
+    },
+    "git_commit": "2b0e545",
+    "load_average": [
+      4.87841796875,
+      4.5791015625,
+      4.72412109375
+    ]
+  },
+  "description": "Development replay of 26 weeks (2023-10-16 to 2024-04-08), orders 1..24, scored weeks 3..26, all 599 series, official play_week arithmetic, demand = recorded sales.",
+  "config": {
+    "forecast": {
+      "horizon": 3,
+      "n_sample_paths": 1000,
+      "seed": 0
+    },
+    "lead_time": 2,
+    "review_period": 1,
+    "holding_cost": 0.2,
+    "shortage_cost": 1.0,
+    "critical_fractile": 0.8333333333333334,
+    "impute_half_width": 6
+  },
+  "initial_state_units": {
+    "End Inventory": 2577,
+    "In Transit W+1": 0,
+    "In Transit W+2": 1950
+  },
+  "out_of_stock_share": {
+    "all_history": 0.046163228204213605,
+    "dev_weeks": 0.010915628611788878
+  },
+  "selection_rule": "lowest total development cost among the 12 engine candidates",
+  "ranking": [
+    "interim-sales-pooled-cost",
+    "vn1-impute-pooled-cost",
+    "interim-impute-pooled-cost",
+    "vn1-sales-pooled-cost",
+    "interim-sales-pooled-fractile",
+    "interim-impute-pooled-fractile",
+    "vn1-impute-pooled-fractile",
+    "vn1-sales-pooled-fractile",
+    "vn1-impute-none-cost",
+    "vn1-sales-none-cost",
+    "vn1-impute-none-fractile",
+    "vn1-sales-none-fractile"
+  ],
+  "selected": "interim-sales-pooled-cost",
+  "candidates": {
+    "benchmark": {
+      "total_cost": {
+        "value": 24274.399999999994,
+        "ci_low": 20234.279999999984,
+        "ci_high": 29194.994999999977,
+        "n_series": 599
+      },
+      "holding_cost": 17634.4,
+      "shortage_cost": 6640.0,
+      "fill_rate": 0.8679789243463565,
+      "average_end_inventory_per_week": 3673.8333333333335,
+      "weekly": {
+        "3": {
+          "holding": 896.4000000000001,
+          "shortage": 62.0
+        },
+        "4": {
+          "holding": 1269.8000000000002,
+          "shortage": 37.0
+        },
+        "5": {
+          "holding": 889.8000000000001,
+          "shortage": 599.0
+        },
+        "6": {
+          "holding": 818.0,
+          "shortage": 414.0
+        },
+        "7": {
+          "holding": 676.2,
+          "shortage": 561.0
+        },
+        "8": {
+          "holding": 832.6,
+          "shortage": 640.0
+        },
+        "9": {
+          "holding": 1144.0,
+          "shortage": 187.0
+        },
+        "10": {
+          "holding": 773.0,
+          "shortage": 1454.0
+        },
+        "11": {
+          "holding": 980.8000000000001,
+          "shortage": 348.0
+        },
+        "12": {
+          "holding": 898.0,
+          "shortage": 360.0
+        },
+        "13": {
+          "holding": 804.4000000000001,
+          "shortage": 181.0
+        },
+        "14": {
+          "holding": 769.4000000000001,
+          "shortage": 105.0
+        },
+        "15": {
+          "holding": 689.6,
+          "shortage": 119.0
+        },
+        "16": {
+          "holding": 652.2,
+          "shortage": 171.0
+        },
+        "17": {
+          "holding": 636.6,
+          "shortage": 143.0
+        },
+        "18": {
+          "holding": 501.8,
+          "shortage": 228.0
+        },
+        "19": {
+          "holding": 457.40000000000003,
+          "shortage": 209.0
+        },
+        "20": {
+          "holding": 489.8,
+          "shortage": 162.0
+        },
+        "21": {
+          "holding": 579.2,
+          "shortage": 132.0
+        },
+        "22": {
+          "holding": 593.0,
+          "shortage": 130.0
+        },
+        "23": {
+          "holding": 648.0,
+          "shortage": 90.0
+        },
+        "24": {
+          "holding": 621.0,
+          "shortage": 74.0
+        },
+        "25": {
+          "holding": 541.2,
+          "shortage": 98.0
+        },
+        "26": {
+          "holding": 472.20000000000005,
+          "shortage": 136.0
+        }
+      }
+    },
+    "interim-impute-pooled-cost": {
+      "total_cost": {
+        "value": 24163.800000000003,
+        "ci_low": 19955.594999999983,
+        "ci_high": 29221.04499999999,
+        "n_series": 599
+      },
+      "holding_cost": 18068.800000000003,
+      "shortage_cost": 6095.0,
+      "fill_rate": 0.8788149915498559,
+      "average_end_inventory_per_week": 3764.3333333333335,
+      "weekly": {
+        "3": {
+          "holding": 488.20000000000005,
+          "shortage": 136.0
+        },
+        "4": {
+          "holding": 889.2,
+          "shortage": 31.0
+        },
+        "5": {
+          "holding": 841.8000000000001,
+          "shortage": 522.0
+        },
+        "6": {
+          "holding": 763.2,
+          "shortage": 509.0
+        },
+        "7": {
+          "holding": 645.8000000000001,
+          "shortage": 704.0
+        },
+        "8": {
+          "holding": 589.6,
+          "shortage": 941.0
+        },
+        "9": {
+          "holding": 804.4000000000001,
+          "shortage": 276.0
+        },
+        "10": {
+          "holding": 970.6,
+          "shortage": 829.0
+        },
+        "11": {
+          "holding": 928.8000000000001,
+          "shortage": 443.0
+        },
+        "12": {
+          "holding": 977.8000000000001,
+          "shortage": 311.0
+        },
+        "13": {
+          "holding": 948.6,
+          "shortage": 129.0
+        },
+        "14": {
+          "holding": 894.0,
+          "shortage": 82.0
+        },
+        "15": {
+          "holding": 786.0000000000001,
+          "shortage": 120.0
+        },
+        "16": {
+          "holding": 744.2,
+          "shortage": 146.0
+        },
+        "17": {
+          "holding": 724.4000000000001,
+          "shortage": 102.0
+        },
+        "18": {
+          "holding": 658.2,
+          "shortage": 120.0
+        },
+        "19": {
+          "holding": 556.6,
+          "shortage": 184.0
+        },
+        "20": {
+          "holding": 493.40000000000003,
+          "shortage": 145.0
+        },
+        "21": {
+          "holding": 626.0,
+          "shortage": 95.0
+        },
+        "22": {
+          "holding": 769.0000000000001,
+          "shortage": 52.0
+        },
+        "23": {
+          "holding": 796.4000000000001,
+          "shortage": 48.0
+        },
+        "24": {
+          "holding": 745.0,
+          "shortage": 48.0
+        },
+        "25": {
+          "holding": 679.6,
+          "shortage": 73.0
+        },
+        "26": {
+          "holding": 748.0,
+          "shortage": 49.0
+        }
+      }
+    },
+    "interim-impute-pooled-fractile": {
+      "total_cost": {
+        "value": 25114.199999999986,
+        "ci_low": 20930.05499999998,
+        "ci_high": 30211.225000000002,
+        "n_series": 599
+      },
+      "holding_cost": 19712.2,
+      "shortage_cost": 5402.0,
+      "fill_rate": 0.8925936971865991,
+      "average_end_inventory_per_week": 4106.708333333333,
+      "weekly": {
+        "3": {
+          "holding": 531.8000000000001,
+          "shortage": 99.0
+        },
+        "4": {
+          "holding": 952.8000000000001,
+          "shortage": 24.0
+        },
+        "5": {
+          "holding": 905.4000000000001,
+          "shortage": 484.0
+        },
+        "6": {
+          "holding": 830.0,
+          "shortage": 463.0
+        },
+        "7": {
+          "holding": 711.4000000000001,
+          "shortage": 673.0
+        },
+        "8": {
+          "holding": 650.0,
+          "shortage": 884.0
+        },
+        "9": {
+          "holding": 863.6,
+          "shortage": 248.0
+        },
+        "10": {
+          "holding": 1023.0000000000001,
+          "shortage": 766.0
+        },
+        "11": {
+          "holding": 993.2,
+          "shortage": 374.0
+        },
+        "12": {
+          "holding": 1038.2,
+          "shortage": 279.0
+        },
+        "13": {
+          "holding": 1016.2,
+          "shortage": 105.0
+        },
+        "14": {
+          "holding": 972.8000000000001,
+          "shortage": 67.0
+        },
+        "15": {
+          "holding": 862.8000000000001,
+          "shortage": 89.0
+        },
+        "16": {
+          "holding": 815.8000000000001,
+          "shortage": 117.0
+        },
+        "17": {
+          "holding": 789.0000000000001,
+          "shortage": 80.0
+        },
+        "18": {
+          "holding": 732.4000000000001,
+          "shortage": 94.0
+        },
+        "19": {
+          "holding": 632.8000000000001,
+          "shortage": 161.0
+        },
+        "20": {
+          "holding": 569.2,
+          "shortage": 119.0
+        },
+        "21": {
+          "holding": 695.4000000000001,
+          "shortage": 72.0
+        },
+        "22": {
+          "holding": 844.6,
+          "shortage": 43.0
+        },
+        "23": {
+          "holding": 874.6,
+          "shortage": 36.0
+        },
+        "24": {
+          "holding": 826.8000000000001,
+          "shortage": 34.0
+        },
+        "25": {
+          "holding": 760.8000000000001,
+          "shortage": 54.0
+        },
+        "26": {
+          "holding": 819.6,
+          "shortage": 37.0
+        }
+      }
+    },
+    "interim-sales-pooled-cost": {
+      "total_cost": {
+        "value": 24010.199999999993,
+        "ci_low": 19869.620000000003,
+        "ci_high": 28953.24499999999,
+        "n_series": 599
+      },
+      "holding_cost": 17450.2,
+      "shortage_cost": 6560.0,
+      "fill_rate": 0.8695695397156775,
+      "average_end_inventory_per_week": 3635.4583333333335,
+      "weekly": {
+        "3": {
+          "holding": 484.20000000000005,
+          "shortage": 126.0
+        },
+        "4": {
+          "holding": 927.6,
+          "shortage": 31.0
+        },
+        "5": {
+          "holding": 859.0,
+          "shortage": 431.0
+        },
+        "6": {
+          "holding": 764.0,
+          "shortage": 486.0
+        },
+        "7": {
+          "holding": 643.6,
+          "shortage": 801.0
+        },
+        "8": {
+          "holding": 588.2,
+          "shortage": 956.0
+        },
+        "9": {
+          "holding": 788.0,
+          "shortage": 275.0
+        },
+        "10": {
+          "holding": 917.4000000000001,
+          "shortage": 877.0
+        },
+        "11": {
+          "holding": 820.8000000000001,
+          "shortage": 501.0
+        },
+        "12": {
+          "holding": 841.0,
+          "shortage": 389.0
+        },
+        "13": {
+          "holding": 786.0,
+          "shortage": 201.0
+        },
+        "14": {
+          "holding": 733.0,
+          "shortage": 123.0
+        },
+        "15": {
+          "holding": 631.2,
+          "shortage": 170.0
+        },
+        "16": {
+          "holding": 622.6,
+          "shortage": 194.0
+        },
+        "17": {
+          "holding": 648.6,
+          "shortage": 114.0
+        },
+        "18": {
+          "holding": 614.6,
+          "shortage": 173.0
+        },
+        "19": {
+          "holding": 532.4000000000001,
+          "shortage": 220.0
+        },
+        "20": {
+          "holding": 485.20000000000005,
+          "shortage": 140.0
+        },
+        "21": {
+          "holding": 646.4000000000001,
+          "shortage": 83.0
+        },
+        "22": {
+          "holding": 829.0,
+          "shortage": 53.0
+        },
+        "23": {
+          "holding": 864.2,
+          "shortage": 47.0
+        },
+        "24": {
+          "holding": 820.4000000000001,
+          "shortage": 54.0
+        },
+        "25": {
+          "holding": 748.8000000000001,
+          "shortage": 73.0
+        },
+        "26": {
+          "holding": 854.0000000000001,
+          "shortage": 42.0
+        }
+      }
+    },
+    "interim-sales-pooled-fractile": {
+      "total_cost": {
+        "value": 24941.799999999974,
+        "ci_low": 20841.86499999999,
+        "ci_high": 29897.890000000003,
+        "n_series": 599
+      },
+      "holding_cost": 19121.800000000003,
+      "shortage_cost": 5820.0,
+      "fill_rate": 0.8842827318818968,
+      "average_end_inventory_per_week": 3983.7083333333335,
+      "weekly": {
+        "3": {
+          "holding": 529.6,
+          "shortage": 99.0
+        },
+        "4": {
+          "holding": 989.0000000000001,
+          "shortage": 25.0
+        },
+        "5": {
+          "holding": 926.8000000000001,
+          "shortage": 390.0
+        },
+        "6": {
+          "holding": 834.0,
+          "shortage": 434.0
+        },
+        "7": {
+          "holding": 712.0,
+          "shortage": 761.0
+        },
+        "8": {
+          "holding": 652.2,
+          "shortage": 901.0
+        },
+        "9": {
+          "holding": 846.8000000000001,
+          "shortage": 234.0
+        },
+        "10": {
+          "holding": 970.8000000000001,
+          "shortage": 814.0
+        },
+        "11": {
+          "holding": 879.2,
+          "shortage": 432.0
+        },
+        "12": {
+          "holding": 901.4000000000001,
+          "shortage": 350.0
+        },
+        "13": {
+          "holding": 858.4000000000001,
+          "shortage": 173.0
+        },
+        "14": {
+          "holding": 814.4000000000001,
+          "shortage": 103.0
+        },
+        "15": {
+          "holding": 707.2,
+          "shortage": 137.0
+        },
+        "16": {
+          "holding": 697.8000000000001,
+          "shortage": 159.0
+        },
+        "17": {
+          "holding": 723.2,
+          "shortage": 92.0
+        },
+        "18": {
+          "holding": 687.0,
+          "shortage": 159.0
+        },
+        "19": {
+          "holding": 611.4000000000001,
+          "shortage": 183.0
+        },
+        "20": {
+          "holding": 558.6,
+          "shortage": 109.0
+        },
+        "21": {
+          "holding": 717.0000000000001,
+          "shortage": 62.0
+        },
+        "22": {
+          "holding": 903.6,
+          "shortage": 42.0
+        },
+        "23": {
+          "holding": 942.6,
+          "shortage": 35.0
+        },
+        "24": {
+          "holding": 902.0000000000001,
+          "shortage": 38.0
+        },
+        "25": {
+          "holding": 827.2,
+          "shortage": 58.0
+        },
+        "26": {
+          "holding": 929.6,
+          "shortage": 30.0
+        }
+      }
+    },
+    "vn1-impute-none-cost": {
+      "total_cost": {
+        "value": 36542.199999999975,
+        "ci_low": 28987.55000000001,
+        "ci_high": 45959.795000000006,
+        "n_series": 599
+      },
+      "holding_cost": 28269.199999999997,
+      "shortage_cost": 8273.0,
+      "fill_rate": 0.8355104881200914,
+      "average_end_inventory_per_week": 5889.416666666667,
+      "weekly": {
+        "3": {
+          "holding": 529.4,
+          "shortage": 115.0
+        },
+        "4": {
+          "holding": 506.20000000000005,
+          "shortage": 117.0
+        },
+        "5": {
+          "holding": 292.8,
+          "shortage": 1968.0
+        },
+        "6": {
+          "holding": 296.0,
+          "shortage": 1195.0
+        },
+        "7": {
+          "holding": 334.20000000000005,
+          "shortage": 683.0
+        },
+        "8": {
+          "holding": 503.40000000000003,
+          "shortage": 597.0
+        },
+        "9": {
+          "holding": 585.6,
+          "shortage": 499.0
+        },
+        "10": {
+          "holding": 365.0,
+          "shortage": 1925.0
+        },
+        "11": {
+          "holding": 546.4,
+          "shortage": 534.0
+        },
+        "12": {
+          "holding": 933.6,
+          "shortage": 265.0
+        },
+        "13": {
+          "holding": 1907.6000000000001,
+          "shortage": 9.0
+        },
+        "14": {
+          "holding": 1990.0000000000002,
+          "shortage": 2.0
+        },
+        "15": {
+          "holding": 2012.4,
+          "shortage": 11.0
+        },
+        "16": {
+          "holding": 1944.2,
+          "shortage": 53.0
+        },
+        "17": {
+          "holding": 2091.8,
+          "shortage": 12.0
+        },
+        "18": {
+          "holding": 1836.4,
+          "shortage": 48.0
+        },
+        "19": {
+          "holding": 1608.2,
+          "shortage": 42.0
+        },
+        "20": {
+          "holding": 1476.6000000000001,
+          "shortage": 30.0
+        },
+        "21": {
+          "holding": 1776.6000000000001,
+          "shortage": 9.0
+        },
+        "22": {
+          "holding": 1636.0,
+          "shortage": 23.0
+        },
+        "23": {
+          "holding": 1459.2,
+          "shortage": 29.0
+        },
+        "24": {
+          "holding": 1279.0,
+          "shortage": 32.0
+        },
+        "25": {
+          "holding": 1283.6000000000001,
+          "shortage": 32.0
+        },
+        "26": {
+          "holding": 1075.0,
+          "shortage": 43.0
+        }
+      }
+    },
+    "vn1-impute-none-fractile": {
+      "total_cost": {
+        "value": 37662.8,
+        "ci_low": 30099.274999999994,
+        "ci_high": 47185.55500000002,
+        "n_series": 599
+      },
+      "holding_cost": 30042.800000000003,
+      "shortage_cost": 7620.0,
+      "fill_rate": 0.8484938860721741,
+      "average_end_inventory_per_week": 6258.916666666667,
+      "weekly": {
+        "3": {
+          "holding": 579.0,
+          "shortage": 87.0
+        },
+        "4": {
+          "holding": 566.4000000000001,
+          "shortage": 86.0
+        },
+        "5": {
+          "holding": 337.40000000000003,
+          "shortage": 1858.0
+        },
+        "6": {
+          "holding": 338.6,
+          "shortage": 1156.0
+        },
+        "7": {
+          "holding": 378.40000000000003,
+          "shortage": 649.0
+        },
+        "8": {
+          "holding": 564.6,
+          "shortage": 540.0
+        },
+        "9": {
+          "holding": 641.6,
+          "shortage": 430.0
+        },
+        "10": {
+          "holding": 409.0,
+          "shortage": 1813.0
+        },
+        "11": {
+          "holding": 589.0,
+          "shortage": 487.0
+        },
+        "12": {
+          "holding": 986.2,
+          "shortage": 248.0
+        },
+        "13": {
+          "holding": 1990.0000000000002,
+          "shortage": 5.0
+        },
+        "14": {
+          "holding": 2090.6,
+          "shortage": 1.0
+        },
+        "15": {
+          "holding": 2112.0,
+          "shortage": 6.0
+        },
+        "16": {
+          "holding": 2033.8000000000002,
+          "shortage": 45.0
+        },
+        "17": {
+          "holding": 2190.2000000000003,
+          "shortage": 12.0
+        },
+        "18": {
+          "holding": 1934.6000000000001,
+          "shortage": 32.0
+        },
+        "19": {
+          "holding": 1703.4,
+          "shortage": 31.0
+        },
+        "20": {
+          "holding": 1566.8000000000002,
+          "shortage": 23.0
+        },
+        "21": {
+          "holding": 1860.4,
+          "shortage": 6.0
+        },
+        "22": {
+          "holding": 1728.6000000000001,
+          "shortage": 15.0
+        },
+        "23": {
+          "holding": 1550.0,
+          "shortage": 15.0
+        },
+        "24": {
+          "holding": 1368.0,
+          "shortage": 22.0
+        },
+        "25": {
+          "holding": 1366.2,
+          "shortage": 21.0
+        },
+        "26": {
+          "holding": 1158.0,
+          "shortage": 32.0
+        }
+      }
+    },
+    "vn1-impute-pooled-cost": {
+      "total_cost": {
+        "value": 24133.599999999995,
+        "ci_low": 19885.089999999993,
+        "ci_high": 29153.265000000007,
+        "n_series": 599
+      },
+      "holding_cost": 17819.6,
+      "shortage_cost": 6314.0,
+      "fill_rate": 0.8744606819763396,
+      "average_end_inventory_per_week": 3712.4166666666665,
+      "weekly": {
+        "3": {
+          "holding": 488.40000000000003,
+          "shortage": 125.0
+        },
+        "4": {
+          "holding": 907.8000000000001,
+          "shortage": 38.0
+        },
+        "5": {
+          "holding": 854.0,
+          "shortage": 491.0
+        },
+        "6": {
+          "holding": 756.8000000000001,
+          "shortage": 500.0
+        },
+        "7": {
+          "holding": 628.4000000000001,
+          "shortage": 743.0
+        },
+        "8": {
+          "holding": 573.0,
+          "shortage": 969.0
+        },
+        "9": {
+          "holding": 769.2,
+          "shortage": 325.0
+        },
+        "10": {
+          "holding": 891.6,
+          "shortage": 926.0
+        },
+        "11": {
+          "holding": 829.6,
+          "shortage": 451.0
+        },
+        "12": {
+          "holding": 910.2,
+          "shortage": 343.0
+        },
+        "13": {
+          "holding": 901.4000000000001,
+          "shortage": 137.0
+        },
+        "14": {
+          "holding": 868.4000000000001,
+          "shortage": 73.0
+        },
+        "15": {
+          "holding": 769.6,
+          "shortage": 115.0
+        },
+        "16": {
+          "holding": 721.6,
+          "shortage": 142.0
+        },
+        "17": {
+          "holding": 728.0,
+          "shortage": 104.0
+        },
+        "18": {
+          "holding": 663.8000000000001,
+          "shortage": 135.0
+        },
+        "19": {
+          "holding": 571.0,
+          "shortage": 168.0
+        },
+        "20": {
+          "holding": 507.8,
+          "shortage": 147.0
+        },
+        "21": {
+          "holding": 634.4000000000001,
+          "shortage": 97.0
+        },
+        "22": {
+          "holding": 767.8000000000001,
+          "shortage": 57.0
+        },
+        "23": {
+          "holding": 810.6,
+          "shortage": 48.0
+        },
+        "24": {
+          "holding": 769.6,
+          "shortage": 51.0
+        },
+        "25": {
+          "holding": 719.6,
+          "shortage": 74.0
+        },
+        "26": {
+          "holding": 777.0,
+          "shortage": 55.0
+        }
+      }
+    },
+    "vn1-impute-pooled-fractile": {
+      "total_cost": {
+        "value": 25130.399999999994,
+        "ci_low": 20872.184999999994,
+        "ci_high": 30127.105000000007,
+        "n_series": 599
+      },
+      "holding_cost": 19540.4,
+      "shortage_cost": 5590.0,
+      "fill_rate": 0.8888557510686947,
+      "average_end_inventory_per_week": 4070.9166666666665,
+      "weekly": {
+        "3": {
+          "holding": 535.6,
+          "shortage": 93.0
+        },
+        "4": {
+          "holding": 970.0000000000001,
+          "shortage": 30.0
+        },
+        "5": {
+          "holding": 917.2,
+          "shortage": 454.0
+        },
+        "6": {
+          "holding": 824.2,
+          "shortage": 442.0
+        },
+        "7": {
+          "holding": 695.0,
+          "shortage": 717.0
+        },
+        "8": {
+          "holding": 636.0,
+          "shortage": 912.0
+        },
+        "9": {
+          "holding": 832.4000000000001,
+          "shortage": 286.0
+        },
+        "10": {
+          "holding": 948.2,
+          "shortage": 862.0
+        },
+        "11": {
+          "holding": 891.4000000000001,
+          "shortage": 370.0
+        },
+        "12": {
+          "holding": 969.6,
+          "shortage": 316.0
+        },
+        "13": {
+          "holding": 977.0,
+          "shortage": 115.0
+        },
+        "14": {
+          "holding": 955.2,
+          "shortage": 59.0
+        },
+        "15": {
+          "holding": 853.2,
+          "shortage": 85.0
+        },
+        "16": {
+          "holding": 799.6,
+          "shortage": 113.0
+        },
+        "17": {
+          "holding": 800.8000000000001,
+          "shortage": 79.0
+        },
+        "18": {
+          "holding": 741.4000000000001,
+          "shortage": 115.0
+        },
+        "19": {
+          "holding": 651.4000000000001,
+          "shortage": 148.0
+        },
+        "20": {
+          "holding": 582.6,
+          "shortage": 114.0
+        },
+        "21": {
+          "holding": 709.2,
+          "shortage": 75.0
+        },
+        "22": {
+          "holding": 845.6,
+          "shortage": 46.0
+        },
+        "23": {
+          "holding": 891.4000000000001,
+          "shortage": 36.0
+        },
+        "24": {
+          "holding": 854.6,
+          "shortage": 27.0
+        },
+        "25": {
+          "holding": 802.2,
+          "shortage": 60.0
+        },
+        "26": {
+          "holding": 856.6,
+          "shortage": 36.0
+        }
+      }
+    },
+    "vn1-sales-none-cost": {
+      "total_cost": {
+        "value": 37472.0,
+        "ci_low": 29492.230000000003,
+        "ci_high": 47249.75000000003,
+        "n_series": 599
+      },
+      "holding_cost": 28827.0,
+      "shortage_cost": 8645.0,
+      "fill_rate": 0.8281141266527487,
+      "average_end_inventory_per_week": 6005.625,
+      "weekly": {
+        "3": {
+          "holding": 514.6,
+          "shortage": 124.0
+        },
+        "4": {
+          "holding": 492.00000000000006,
+          "shortage": 132.0
+        },
+        "5": {
+          "holding": 283.0,
+          "shortage": 1992.0
+        },
+        "6": {
+          "holding": 287.40000000000003,
+          "shortage": 1278.0
+        },
+        "7": {
+          "holding": 324.20000000000005,
+          "shortage": 674.0
+        },
+        "8": {
+          "holding": 518.4000000000001,
+          "shortage": 679.0
+        },
+        "9": {
+          "holding": 589.4,
+          "shortage": 545.0
+        },
+        "10": {
+          "holding": 371.40000000000003,
+          "shortage": 1976.0
+        },
+        "11": {
+          "holding": 538.6,
+          "shortage": 551.0
+        },
+        "12": {
+          "holding": 948.6,
+          "shortage": 263.0
+        },
+        "13": {
+          "holding": 1921.2,
+          "shortage": 9.0
+        },
+        "14": {
+          "holding": 1998.4,
+          "shortage": 6.0
+        },
+        "15": {
+          "holding": 1995.4,
+          "shortage": 20.0
+        },
+        "16": {
+          "holding": 1970.0,
+          "shortage": 60.0
+        },
+        "17": {
+          "holding": 2168.8,
+          "shortage": 13.0
+        },
+        "18": {
+          "holding": 1878.0,
+          "shortage": 48.0
+        },
+        "19": {
+          "holding": 1632.0,
+          "shortage": 50.0
+        },
+        "20": {
+          "holding": 1523.2,
+          "shortage": 31.0
+        },
+        "21": {
+          "holding": 1876.8000000000002,
+          "shortage": 9.0
+        },
+        "22": {
+          "holding": 1707.0,
+          "shortage": 26.0
+        },
+        "23": {
+          "holding": 1510.4,
+          "shortage": 28.0
+        },
+        "24": {
+          "holding": 1340.6000000000001,
+          "shortage": 42.0
+        },
+        "25": {
+          "holding": 1316.4,
+          "shortage": 40.0
+        },
+        "26": {
+          "holding": 1121.2,
+          "shortage": 49.0
+        }
+      }
+    },
+    "vn1-sales-none-fractile": {
+      "total_cost": {
+        "value": 38469.79999999998,
+        "ci_low": 30479.86999999999,
+        "ci_high": 48290.31999999996,
+        "n_series": 599
+      },
+      "holding_cost": 30530.8,
+      "shortage_cost": 7939.0,
+      "fill_rate": 0.8421513072870067,
+      "average_end_inventory_per_week": 6360.583333333333,
+      "weekly": {
+        "3": {
+          "holding": 564.2,
+          "shortage": 86.0
+        },
+        "4": {
+          "holding": 551.0,
+          "shortage": 105.0
+        },
+        "5": {
+          "holding": 325.6,
+          "shortage": 1867.0
+        },
+        "6": {
+          "holding": 326.0,
+          "shortage": 1247.0
+        },
+        "7": {
+          "holding": 367.20000000000005,
+          "shortage": 638.0
+        },
+        "8": {
+          "holding": 578.2,
+          "shortage": 626.0
+        },
+        "9": {
+          "holding": 645.2,
+          "shortage": 469.0
+        },
+        "10": {
+          "holding": 412.6,
+          "shortage": 1837.0
+        },
+        "11": {
+          "holding": 577.8000000000001,
+          "shortage": 496.0
+        },
+        "12": {
+          "holding": 995.0000000000001,
+          "shortage": 248.0
+        },
+        "13": {
+          "holding": 2000.8000000000002,
+          "shortage": 6.0
+        },
+        "14": {
+          "holding": 2096.6000000000004,
+          "shortage": 2.0
+        },
+        "15": {
+          "holding": 2096.2000000000003,
+          "shortage": 15.0
+        },
+        "16": {
+          "holding": 2059.2000000000003,
+          "shortage": 47.0
+        },
+        "17": {
+          "holding": 2255.8,
+          "shortage": 13.0
+        },
+        "18": {
+          "holding": 1968.6000000000001,
+          "shortage": 36.0
+        },
+        "19": {
+          "holding": 1721.6000000000001,
+          "shortage": 41.0
+        },
+        "20": {
+          "holding": 1604.4,
+          "shortage": 24.0
+        },
+        "21": {
+          "holding": 1957.6000000000001,
+          "shortage": 6.0
+        },
+        "22": {
+          "holding": 1798.8000000000002,
+          "shortage": 19.0
+        },
+        "23": {
+          "holding": 1600.2,
+          "shortage": 15.0
+        },
+        "24": {
+          "holding": 1425.4,
+          "shortage": 33.0
+        },
+        "25": {
+          "holding": 1398.6000000000001,
+          "shortage": 28.0
+        },
+        "26": {
+          "holding": 1204.2,
+          "shortage": 35.0
+        }
+      }
+    },
+    "vn1-sales-pooled-cost": {
+      "total_cost": {
+        "value": 24238.0,
+        "ci_low": 20104.875,
+        "ci_high": 29213.98,
+        "n_series": 599
+      },
+      "holding_cost": 17519.0,
+      "shortage_cost": 6719.0,
+      "fill_rate": 0.866408191669152,
+      "average_end_inventory_per_week": 3649.7916666666665,
+      "weekly": {
+        "3": {
+          "holding": 499.20000000000005,
+          "shortage": 129.0
+        },
+        "4": {
+          "holding": 957.4000000000001,
+          "shortage": 37.0
+        },
+        "5": {
+          "holding": 893.4000000000001,
+          "shortage": 438.0
+        },
+        "6": {
+          "holding": 781.0,
+          "shortage": 453.0
+        },
+        "7": {
+          "holding": 646.8000000000001,
+          "shortage": 780.0
+        },
+        "8": {
+          "holding": 591.0,
+          "shortage": 964.0
+        },
+        "9": {
+          "holding": 766.6,
+          "shortage": 325.0
+        },
+        "10": {
+          "holding": 854.4000000000001,
+          "shortage": 973.0
+        },
+        "11": {
+          "holding": 742.4000000000001,
+          "shortage": 509.0
+        },
+        "12": {
+          "holding": 780.0,
+          "shortage": 427.0
+        },
+        "13": {
+          "holding": 752.4000000000001,
+          "shortage": 172.0
+        },
+        "14": {
+          "holding": 714.4,
+          "shortage": 159.0
+        },
+        "15": {
+          "holding": 631.6,
+          "shortage": 157.0
+        },
+        "16": {
+          "holding": 622.2,
+          "shortage": 191.0
+        },
+        "17": {
+          "holding": 663.2,
+          "shortage": 104.0
+        },
+        "18": {
+          "holding": 637.4000000000001,
+          "shortage": 193.0
+        },
+        "19": {
+          "holding": 563.8000000000001,
+          "shortage": 229.0
+        },
+        "20": {
+          "holding": 515.8000000000001,
+          "shortage": 138.0
+        },
+        "21": {
+          "holding": 662.0,
+          "shortage": 79.0
+        },
+        "22": {
+          "holding": 834.8000000000001,
+          "shortage": 55.0
+        },
+        "23": {
+          "holding": 882.0,
+          "shortage": 46.0
+        },
+        "24": {
+          "holding": 852.6,
+          "shortage": 48.0
+        },
+        "25": {
+          "holding": 793.6,
+          "shortage": 70.0
+        },
+        "26": {
+          "holding": 881.0,
+          "shortage": 43.0
+        }
+      }
+    },
+    "vn1-sales-pooled-fractile": {
+      "total_cost": {
+        "value": 25202.79999999999,
+        "ci_low": 21027.505000000026,
+        "ci_high": 30153.509999999984,
+        "n_series": 599
+      },
+      "holding_cost": 19206.8,
+      "shortage_cost": 5996.0,
+      "fill_rate": 0.8807833780693906,
+      "average_end_inventory_per_week": 4001.4166666666665,
+      "weekly": {
+        "3": {
+          "holding": 549.8000000000001,
+          "shortage": 94.0
+        },
+        "4": {
+          "holding": 1022.0000000000001,
+          "shortage": 29.0
+        },
+        "5": {
+          "holding": 955.0000000000001,
+          "shortage": 403.0
+        },
+        "6": {
+          "holding": 851.4000000000001,
+          "shortage": 403.0
+        },
+        "7": {
+          "holding": 711.6,
+          "shortage": 750.0
+        },
+        "8": {
+          "holding": 649.8000000000001,
+          "shortage": 915.0
+        },
+        "9": {
+          "holding": 827.2,
+          "shortage": 285.0
+        },
+        "10": {
+          "holding": 911.6,
+          "shortage": 902.0
+        },
+        "11": {
+          "holding": 807.6,
+          "shortage": 430.0
+        },
+        "12": {
+          "holding": 845.6,
+          "shortage": 388.0
+        },
+        "13": {
+          "holding": 827.6,
+          "shortage": 148.0
+        },
+        "14": {
+          "holding": 793.2,
+          "shortage": 126.0
+        },
+        "15": {
+          "holding": 709.0,
+          "shortage": 126.0
+        },
+        "16": {
+          "holding": 697.0,
+          "shortage": 165.0
+        },
+        "17": {
+          "holding": 737.2,
+          "shortage": 80.0
+        },
+        "18": {
+          "holding": 712.0,
+          "shortage": 174.0
+        },
+        "19": {
+          "holding": 640.8000000000001,
+          "shortage": 194.0
+        },
+        "20": {
+          "holding": 590.6,
+          "shortage": 110.0
+        },
+        "21": {
+          "holding": 731.2,
+          "shortage": 66.0
+        },
+        "22": {
+          "holding": 911.2,
+          "shortage": 42.0
+        },
+        "23": {
+          "holding": 964.8000000000001,
+          "shortage": 34.0
+        },
+        "24": {
+          "holding": 931.8000000000001,
+          "shortage": 37.0
+        },
+        "25": {
+          "holding": 872.2,
+          "shortage": 60.0
+        },
+        "26": {
+          "holding": 956.6,
+          "shortage": 35.0
+        }
+      }
+    }
+  },
+  "comparisons": {
+    "vn1-sales-none-cost minus vn1-sales-none-fractile": {
+      "total_difference": -997.7999999999998,
+      "ci_low": -1097.81,
+      "ci_high": -896.3849999999996,
+      "n_series": 599
+    },
+    "vn1-sales-none-cost minus benchmark": {
+      "total_difference": 13197.6,
+      "ci_low": 8958.605,
+      "ci_high": 18664.189999999995,
+      "n_series": 599
+    },
+    "vn1-sales-none-fractile minus benchmark": {
+      "total_difference": 14195.400000000001,
+      "ci_low": 9966.905,
+      "ci_high": 19693.225,
+      "n_series": 599
+    },
+    "vn1-sales-pooled-cost minus vn1-sales-pooled-fractile": {
+      "total_difference": -964.8000000000004,
+      "ci_low": -1041.8300000000006,
+      "ci_high": -886.7600000000003,
+      "n_series": 599
+    },
+    "vn1-sales-pooled-cost minus vn1-sales-none-cost": {
+      "total_difference": -13234.000000000002,
+      "ci_low": -18515.015,
+      "ci_high": -9201.105000000005,
+      "n_series": 599
+    },
+    "vn1-sales-pooled-cost minus interim-sales-pooled-cost": {
+      "total_difference": 227.79999999999995,
+      "ci_low": -210.74000000000012,
+      "ci_high": 646.4049999999997,
+      "n_series": 599
+    },
+    "vn1-sales-pooled-cost minus benchmark": {
+      "total_difference": -36.40000000000026,
+      "ci_low": -527.3,
+      "ci_high": 595.0949999999999,
+      "n_series": 599
+    },
+    "vn1-sales-pooled-fractile minus vn1-sales-none-fractile": {
+      "total_difference": -13267.000000000002,
+      "ci_low": -18573.945,
+      "ci_high": -9220.925000000003,
+      "n_series": 599
+    },
+    "vn1-sales-pooled-fractile minus interim-sales-pooled-fractile": {
+      "total_difference": 261.0000000000002,
+      "ci_low": -165.00499999999985,
+      "ci_high": 661.0699999999998,
+      "n_series": 599
+    },
+    "vn1-sales-pooled-fractile minus benchmark": {
+      "total_difference": 928.4000000000004,
+      "ci_low": 452.32000000000005,
+      "ci_high": 1525.26,
+      "n_series": 599
+    },
+    "vn1-impute-none-cost minus vn1-impute-none-fractile": {
+      "total_difference": -1120.6,
+      "ci_low": -1212.2100000000003,
+      "ci_high": -1018.6000000000003,
+      "n_series": 599
+    },
+    "vn1-impute-none-cost minus vn1-sales-none-cost": {
+      "total_difference": -929.8000000000004,
+      "ci_low": -1876.2050000000004,
+      "ci_high": -235.99500000000006,
+      "n_series": 599
+    },
+    "vn1-impute-none-cost minus benchmark": {
+      "total_difference": 12267.8,
+      "ci_low": 8545.845000000001,
+      "ci_high": 17190.329999999998,
+      "n_series": 599
+    },
+    "vn1-impute-none-fractile minus vn1-sales-none-fractile": {
+      "total_difference": -807.0000000000002,
+      "ci_low": -1629.415,
+      "ci_high": -143.18499999999966,
+      "n_series": 599
+    },
+    "vn1-impute-none-fractile minus benchmark": {
+      "total_difference": 13388.400000000001,
+      "ci_low": 9677.115,
+      "ci_high": 18329.519999999997,
+      "n_series": 599
+    },
+    "vn1-impute-pooled-cost minus vn1-impute-pooled-fractile": {
+      "total_difference": -996.8000000000002,
+      "ci_low": -1077.805,
+      "ci_high": -914.3700000000002,
+      "n_series": 599
+    },
+    "vn1-impute-pooled-cost minus vn1-sales-pooled-cost": {
+      "total_difference": -104.3999999999997,
+      "ci_low": -417.84999999999997,
+      "ci_high": 185.51500000000078,
+      "n_series": 599
+    },
+    "vn1-impute-pooled-cost minus vn1-impute-none-cost": {
+      "total_difference": -12408.600000000002,
+      "ci_low": -17086.95,
+      "ci_high": -8900.150000000001,
+      "n_series": 599
+    },
+    "vn1-impute-pooled-cost minus interim-impute-pooled-cost": {
+      "total_difference": -30.200000000000117,
+      "ci_low": -345.43,
+      "ci_high": 275.83499999999987,
+      "n_series": 599
+    },
+    "vn1-impute-pooled-cost minus benchmark": {
+      "total_difference": -140.79999999999995,
+      "ci_low": -661.4250000000001,
+      "ci_high": 453.22000000000025,
+      "n_series": 599
+    },
+    "vn1-impute-pooled-fractile minus vn1-sales-pooled-fractile": {
+      "total_difference": -72.40000000000005,
+      "ci_low": -381.0250000000001,
+      "ci_high": 205.85000000000014,
+      "n_series": 599
+    },
+    "vn1-impute-pooled-fractile minus vn1-impute-none-fractile": {
+      "total_difference": -12532.399999999998,
+      "ci_low": -17251.185,
+      "ci_high": -9002.130000000001,
+      "n_series": 599
+    },
+    "vn1-impute-pooled-fractile minus interim-impute-pooled-fractile": {
+      "total_difference": 16.20000000000016,
+      "ci_low": -317.20499999999964,
+      "ci_high": 339.83500000000026,
+      "n_series": 599
+    },
+    "vn1-impute-pooled-fractile minus benchmark": {
+      "total_difference": 856.0,
+      "ci_low": 319.1050000000002,
+      "ci_high": 1486.855,
+      "n_series": 599
+    },
+    "interim-sales-pooled-cost minus interim-sales-pooled-fractile": {
+      "total_difference": -931.6000000000003,
+      "ci_low": -1018.2100000000005,
+      "ci_high": -854.7950000000002,
+      "n_series": 599
+    },
+    "interim-sales-pooled-cost minus benchmark": {
+      "total_difference": -264.20000000000016,
+      "ci_low": -819.2950000000003,
+      "ci_high": 377.3099999999998,
+      "n_series": 599
+    },
+    "interim-sales-pooled-fractile minus benchmark": {
+      "total_difference": 667.4000000000002,
+      "ci_low": 108.1750000000001,
+      "ci_high": 1324.635,
+      "n_series": 599
+    },
+    "interim-impute-pooled-cost minus interim-impute-pooled-fractile": {
+      "total_difference": -950.3999999999999,
+      "ci_low": -1036.2150000000001,
+      "ci_high": -875.7949999999994,
+      "n_series": 599
+    },
+    "interim-impute-pooled-cost minus interim-sales-pooled-cost": {
+      "total_difference": 153.60000000000025,
+      "ci_low": -173.89499999999964,
+      "ci_high": 418.6500000000005,
+      "n_series": 599
+    },
+    "interim-impute-pooled-cost minus benchmark": {
+      "total_difference": -110.59999999999988,
+      "ci_low": -729.685,
+      "ci_high": 548.8650000000001,
+      "n_series": 599
+    },
+    "interim-impute-pooled-fractile minus interim-sales-pooled-fractile": {
+      "total_difference": 172.39999999999986,
+      "ci_low": -146.09000000000034,
+      "ci_high": 453.405,
+      "n_series": 599
+    },
+    "interim-impute-pooled-fractile minus benchmark": {
+      "total_difference": 839.7999999999998,
+      "ci_low": 219.40000000000015,
+      "ci_high": 1515.06,
+      "n_series": 599
+    }
+  },
+  "timings_seconds": {
+    "vn1-sales-none": {
+      "load_before": 4.06689453125,
+      "seconds": 96.62,
+      "load_after": 6.61962890625
+    },
+    "vn1-sales-pooled": {
+      "load_before": 6.61962890625,
+      "seconds": 64.41,
+      "load_after": 14.27099609375
+    },
+    "vn1-impute-none": {
+      "load_before": 10.47900390625,
+      "seconds": 105.75,
+      "load_after": 6.37841796875
+    },
+    "vn1-impute-pooled": {
+      "load_before": 6.37841796875,
+      "seconds": 69.34,
+      "load_after": 5.22119140625
+    },
+    "interim-sales-pooled": {
+      "load_before": 5.36328125,
+      "seconds": 456.26,
+      "load_after": 4.9326171875
+    },
+    "interim-impute-pooled": {
+      "load_before": 4.55517578125,
+      "seconds": 794.68,
+      "load_after": 4.1435546875
+    },
+    "benchmark": {
+      "load_before": 2.59521484375,
+      "seconds": 0.12,
+      "load_after": 2.59521484375
+    }
+  }
+}

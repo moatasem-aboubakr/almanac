@@ -1,0 +1,252 @@
+{
+  "recipe": {
+    "smooth": [
+      [
+        "imapa",
+        1.0
+      ]
+    ],
+    "erratic": [
+      [
+        "lightgbm",
+        1.0
+      ],
+      [
+        "auto_theta",
+        1.0
+      ]
+    ],
+    "intermittent": [
+      [
+        "imapa",
+        1.0
+      ]
+    ],
+    "lumpy": [
+      [
+        "imapa",
+        1.0
+      ]
+    ],
+    "short": [
+      [
+        "naive",
+        1.0
+      ]
+    ]
+  },
+  "lightgbm_variant": {
+    "name": "lgb_tweedie_nocal",
+    "overrides": {
+      "objective": "tweedie",
+      "use_price": true,
+      "use_calendar": false
+    }
+  },
+  "chosen_on": "VN1 development folds only (3 phase-0 origins, phase 1), 2,500-series subsample",
+  "rules": "Recipe rules, written before any development metric was computed: 1. The global route is the candidate (single model or equal-weight combination, applied to every class) with the lowest mean development RMSSE. 2. In each class, the candidate with the lowest RMSSE in that class replaces the global route there only if its paired RMSSE difference against the global route has a 95% interval entirely below 0. 3. Routing is kept only if a leave-one-fold-out run of rules 1 and 2 (choose on three folds, score on the fourth) has a lower RMSSE than the leave-one-fold-out global choice; otherwise rule 1's route serves every class.",
+  "decision": {
+    "global": "imapa",
+    "per_class_candidate": {
+      "smooth": "imapa",
+      "erratic": "lightgbm+auto_theta",
+      "intermittent": "imapa",
+      "lumpy": "imapa",
+      "short": "naive"
+    },
+    "per_class_evidence": {
+      "smooth": {
+        "best": "adida",
+        "best_rmsse": 1.303337335091368,
+        "global_rmsse": 1.303337335091368,
+        "best_minus_global": {
+          "mean_difference": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n_series": 577
+        },
+        "adopted": false
+      },
+      "erratic": {
+        "best": "lightgbm+auto_theta",
+        "best_rmsse": 0.9039375304088805,
+        "global_rmsse": 0.9533584263416028,
+        "best_minus_global": {
+          "mean_difference": -0.04942089593272242,
+          "ci_low": -0.07001561013074556,
+          "ci_high": -0.026754388307362056,
+          "n_series": 437
+        },
+        "adopted": true
+      },
+      "intermittent": {
+        "best": "imapa",
+        "best_rmsse": 0.9221310751384996,
+        "global_rmsse": 0.9221310751384996,
+        "best_minus_global": {
+          "mean_difference": 0.0,
+          "ci_low": 0.0,
+          "ci_high": 0.0,
+          "n_series": 1032
+        },
+        "adopted": false
+      },
+      "lumpy": {
+        "best": "lightgbm+auto_theta",
+        "best_rmsse": 0.751816572678314,
+        "global_rmsse": 0.7636248413775056,
+        "best_minus_global": {
+          "mean_difference": -0.011808268699191686,
+          "ci_low": -0.03399086355742075,
+          "ci_high": 0.010272285246961929,
+          "n_series": 575
+        },
+        "adopted": false
+      },
+      "short": {
+        "best": "naive",
+        "best_rmsse": 2.247341811344969,
+        "global_rmsse": 2.290270503664236,
+        "best_minus_global": {
+          "mean_difference": -0.04292869231926612,
+          "ci_low": -0.07114403295559245,
+          "ci_high": -0.014217581843750937,
+          "n_series": 611
+        },
+        "adopted": true
+      }
+    },
+    "leave_one_fold_out": {
+      "picks": {
+        "p0-2023-01-02": {
+          "global": "imapa",
+          "routes": {
+            "smooth": "imapa",
+            "erratic": "lightgbm+auto_theta",
+            "intermittent": "imapa",
+            "lumpy": "imapa",
+            "short": "naive"
+          }
+        },
+        "p0-2023-04-03": {
+          "global": "imapa",
+          "routes": {
+            "smooth": "imapa",
+            "erratic": "lightgbm+tsb+auto_theta",
+            "intermittent": "imapa",
+            "lumpy": "imapa",
+            "short": "naive"
+          }
+        },
+        "p0-2023-07-03": {
+          "global": "imapa",
+          "routes": {
+            "smooth": "imapa",
+            "erratic": "lightgbm+auto_theta",
+            "intermittent": "imapa",
+            "lumpy": "imapa",
+            "short": "naive"
+          }
+        },
+        "phase1": {
+          "global": "imapa",
+          "routes": {
+            "smooth": "imapa",
+            "erratic": "lightgbm+auto_theta",
+            "intermittent": "imapa",
+            "lumpy": "imapa",
+            "short": "naive"
+          }
+        }
+      },
+      "routed_rmsse": 1.023023748560137,
+      "global_rmsse": 1.040963716028919,
+      "routed_minus_global": {
+        "mean_difference": -0.01793996746878175,
+        "ci_low": -0.02328441991552661,
+        "ci_high": -0.012915290008422007,
+        "n_series": 2500
+      }
+    },
+    "routing_adopted": true,
+    "final": {
+      "smooth": "imapa",
+      "erratic": "lightgbm+auto_theta",
+      "intermittent": "imapa",
+      "lumpy": "imapa",
+      "short": "naive"
+    }
+  },
+  "development_rmsse": {
+    "value": 1.0225911662783387,
+    "ci_low": 0.9173079056229335,
+    "ci_high": 1.1627336424708885
+  },
+  "development_vn1": {
+    "value": 0.5011431693453643,
+    "ci_low": 0.43082659379540345,
+    "ci_high": 0.5919101588015133
+  },
+  "justification_rmsse_paired": {
+    "lgb_tweedie_nocal_minus_imapa": {
+      "mean_difference": 0.054745090436926526,
+      "ci_low": 0.043107829793612044,
+      "ci_high": 0.06661716500903454,
+      "n_series": 2500
+    },
+    "lgb_tweedie_nocal_minus_ma13": {
+      "mean_difference": 0.04088062340378818,
+      "ci_low": 0.028507167085877146,
+      "ci_high": 0.05265107645043054,
+      "n_series": 2500
+    },
+    "chosen_recipe_minus_imapa": {
+      "mean_difference": -0.018372549750579725,
+      "ci_low": -0.0237943345350655,
+      "ci_high": -0.013167286627071603,
+      "n_series": 2500
+    },
+    "chosen_recipe_minus_interim_recipe": {
+      "mean_difference": -0.05301645021714747,
+      "ci_low": -0.060608962744134104,
+      "ci_high": -0.0457741248288124,
+      "n_series": 2500
+    },
+    "lightgbm+tsb_minus_lgb_tweedie_nocal": {
+      "mean_difference": -0.004517475289624808,
+      "ci_low": -0.011460210476660071,
+      "ci_high": 0.002333779890770541,
+      "n_series": 2500
+    },
+    "lightgbm+auto_ets_minus_lgb_tweedie_nocal": {
+      "mean_difference": -0.028148099323653957,
+      "ci_low": -0.03543044120491165,
+      "ci_high": -0.020613000106675137,
+      "n_series": 2500
+    },
+    "lightgbm+auto_theta_minus_lgb_tweedie_nocal": {
+      "mean_difference": -0.03296417183089579,
+      "ci_low": -0.042043551867575045,
+      "ci_high": -0.024035997781299185,
+      "n_series": 2500
+    },
+    "lightgbm+tsb+auto_theta_minus_lgb_tweedie_nocal": {
+      "mean_difference": -0.03438558257624252,
+      "ci_low": -0.04209415164061803,
+      "ci_high": -0.026435298008943307,
+      "n_series": 2500
+    },
+    "interim_recipe_minus_lgb_tweedie_nocal": {
+      "mean_difference": -0.020101189970358768,
+      "ci_low": -0.03305805920130882,
+      "ci_high": -0.006580321448661847,
+      "n_series": 2500
+    },
+    "chosen_recipe_minus_lgb_tweedie_nocal": {
+      "mean_difference": -0.07311764018750626,
+      "ci_low": -0.08551571568271085,
+      "ci_high": -0.06121897813923473,
+      "n_series": 2500
+    }
+  }
+}

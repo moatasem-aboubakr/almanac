@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from almanac.engine.models import statistical
 from almanac.engine.models.base import Forecaster
 from almanac.engine.models.baselines import MovingAverage, Naive, SeasonalNaive, Zero
+from almanac.engine.models.gbm import LightGBMForecaster
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,6 +36,7 @@ _FACTORIES: dict[str, ModelFactory] = {
     "tsb": lambda settings: statistical.tsb(),
     "adida": lambda settings: statistical.adida(),
     "imapa": lambda settings: statistical.imapa(),
+    "lightgbm": lambda settings: LightGBMForecaster(season_length=settings.season_length),
 }
 
 

@@ -80,3 +80,37 @@ the data:
     note         = {Organized by Nicolas Vandeput (SupChains). Sponsored by Flieber, Daybreak and SupChains.}
   }
   ```
+
+## Pretrained forecasting models (research only)
+
+Used zero-shot by `research/experiments/foundation.py` (hypothesis H3); not shipped with the product.
+Weights are fetched by `research/data/download_models.py` from the ModelScope mirror of the official
+Amazon repositories (huggingface.co is not reachable from the research machines), pinned by ModelScope
+commit and SHA-256, and stored under `research/.cache/models/` (not committed). The model card
+(`README.md`) is kept next to each set of weights.
+
+| Model | Licence (model card) | Mirror repository | `model.safetensors` SHA-256 |
+|---|---|---|---|
+| Chronos-Bolt Small (48M parameters) | Apache-2.0 | https://modelscope.cn/models/amazon/chronos-bolt-small, commit `170926c82a620f787203191d1eda5204375e0f68` | `06a6a19bbe74bc10a9cd193bd4bf2bf638ae07f7e0d51653ae7ab8ea968a21dd` |
+| Chronos-2 (120M parameters) | Apache-2.0 | https://modelscope.cn/models/amazon/chronos-2, commit `b34f25ec7af3f5ad34da93645c703c1a013aef2c` | `ddcda3c7508bf2528087723e98a20707cc04b7f370ae275a9fd88078ddba4f42` |
+
+The inference code is `chronos-forecasting` 3.0.0 (Apache-2.0, https://github.com/amazon-science/chronos-forecasting).
+Citations, as requested by the model cards:
+
+```bibtex
+@article{ansari2024chronos,
+  title   = {Chronos: Learning the Language of Time Series},
+  author  = {Ansari, Abdul Fatir and Stella, Lorenzo and Turkmen, Caner and Zhang, Xiyuan and Mercado, Pedro and Shen, Huibin and Shchur, Oleksandr and Rangapuram, Syama Sundar and Pineda Arango, Sebastian and Kapoor, Shubham and Zschiegner, Jasper and Maddix, Danielle C. and Mahoney, Michael W. and Torkkola, Kari and Gordon Wilson, Andrew and Bohlke-Schneider, Michael and Wang, Yuyang},
+  journal = {Transactions on Machine Learning Research},
+  issn    = {2835-8856},
+  year    = {2024},
+  url     = {https://openreview.net/forum?id=gerNCVqqtR}
+}
+
+@article{ansari2025chronos2,
+  title   = {Chronos-2: From Univariate to Universal Forecasting},
+  author  = {Abdul Fatir Ansari and Oleksandr Shchur and Jaris Küken and Andreas Auer and Boran Han and Pedro Mercado and Syama Sundar Rangapuram and Huibin Shen and Lorenzo Stella and Xiyuan Zhang and Mononito Goswami and Shubham Kapoor and Danielle C. Maddix and Pablo Guerron and Tony Hu and Junming Yin and Nick Erickson and Prateek Mutalik Desai and Hao Wang and Huzefa Rangwala and George Karypis and Yuyang Wang and Michael Bohlke-Schneider},
+  year    = {2025},
+  url     = {https://arxiv.org/abs/2510.15821}
+}
+```

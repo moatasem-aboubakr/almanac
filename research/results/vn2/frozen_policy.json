@@ -1,0 +1,70 @@
+{
+  "environment": {
+    "timestamp": "2026-12-07T05:23:22+00:00",
+    "platform": "macOS-26.7.1-arm64-arm-64bit",
+    "machine": "arm64",
+    "processor": "arm",
+    "cpu_count": 10,
+    "python": "3.12.13",
+    "packages": {
+      "numpy": "2.4.6",
+      "pandas": "2.3.3",
+      "scipy": "1.18.1",
+      "statsforecast": "2.1.1",
+      "lightgbm": "4.7.0",
+      "torch": "2.15.0",
+      "chronos-forecasting": "3.0.0"
+    },
+    "git_commit": "2b0e545",
+    "load_average": [
+      3.7412109375,
+      4.5654296875,
+      5.0556640625
+    ]
+  },
+  "candidate": "interim-sales-pooled-cost",
+  "recipe": {
+    "smooth": [
+      [
+        "auto_ets",
+        1.0
+      ]
+    ],
+    "erratic": [
+      [
+        "auto_ets",
+        1.0
+      ]
+    ],
+    "intermittent": [
+      [
+        "tsb",
+        1.0
+      ]
+    ],
+    "lumpy": [
+      [
+        "tsb",
+        1.0
+      ]
+    ],
+    "short": [
+      [
+        "ma13",
+        1.0
+      ]
+    ]
+  },
+  "censoring": "sales",
+  "seasonality": "pooled",
+  "method": "cost",
+  "forecast_horizon": 3,
+  "rule": "lowest total development cost among the 12 engine candidates",
+  "development_total_cost": {
+    "value": 24010.199999999993,
+    "ci_low": 19869.620000000003,
+    "ci_high": 28953.24499999999,
+    "n_series": 599
+  },
+  "note": "Frozen from development results only, before any official round was played."
+}
