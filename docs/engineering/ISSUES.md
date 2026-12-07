@@ -15,10 +15,10 @@ register holds functional, data-science and usability issues.
 | DATA-3 | EDA "yearly correlation of the total" computed on a subset of series | High (report accuracy) | research/eda | data review | verified |
 | API-1 | Read-only requests did not persist session last-seen time, so active users could hit the idle timeout | Medium | api/deps | self-review | verified |
 | API-2 | Audit inserts used RETURNING and failed the SELECT policy before a user context existed | High | db/models | test failure | verified |
-| ML-1 | Sample paths have extreme right tails (mean of cover demand above its 95th percentile for some SKUs), distorting fill-rate estimates and order sizes | High | engine/calibration | manual UI inspection of demo run (SKU 22952) | confirmed |
-| ML-2 | Coverage validation partly in sample (pool origins overlap test weeks) | Medium | engine/calibration | engine review | confirmed |
-| ML-3 | Zero ties counted as quantile hits in coverage | Low | engine/calibration | engine review | confirmed |
-| ML-4 | Online Retail backtests used returns made after the origin (netting looks ahead) | Medium | research | data review | confirmed |
+| ML-1 | Sample paths have extreme right tails (mean of cover demand above its 95th percentile for some SKUs), distorting fill-rate estimates and order sizes | High | engine/calibration | manual UI inspection of demo run (SKU 22952) | verified |
+| ML-2 | Coverage validation partly in sample (pool origins overlap test weeks) | Medium | engine/calibration | engine review | verified |
+| ML-3 | Zero ties counted as quantile hits in coverage | Low | engine/calibration | engine review | verified |
+| ML-4 | Online Retail backtests used returns made after the origin (netting looks ahead) | Medium | research | data review | verified |
 | PROD-1 | "Risk with this order" is the same 5% for every SKU (orders are sized to the target), so urgency ranking carries no information; risk without an order is the useful signal | Medium | engine/inventory, insights, UI | manual UI inspection | verified |
 | UI-1 | Server email validation messages are raw library text | Low | api | manual UI inspection | verified |
 | UI-2 | Check-email page puts the address in the URL query string (browser history) | Low | frontend | manual UI inspection | verified |
