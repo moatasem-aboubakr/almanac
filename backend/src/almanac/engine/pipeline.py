@@ -1,10 +1,11 @@
 """The production forecast: validate, classify, backtest, fit, calibrate and report.
 
 The forecasting method is a :class:`Recipe`, data that maps each demand class to weighted registered models,
-so research can replace it without code changes. :data:`INTERIM_RECIPE` is used until research picks the
-final one: AutoETS for smooth and erratic demand, TSB for intermittent and lumpy demand (it lets the
-forecast decay when sales stop, unlike Croston) and a 13-week moving average for series too short to
-classify.
+so research can replace it without code changes. :data:`PRODUCTION_RECIPE` is the default, chosen on the VN1
+development folds (research/results/vn1/recipe.json, frozen in research/results/FROZEN_CONFIG.json): IMAPA
+for smooth, intermittent and lumpy demand, the equal-weight mean of LightGBM and AutoTheta for erratic
+demand and the naive forecast for series too short to classify. :data:`INTERIM_RECIPE` (AutoETS, TSB and a
+13-week moving average) was the default before research and is kept for comparison.
 """
 
 from __future__ import annotations
@@ -26,10 +27,13 @@ from almanac.engine.calendar import validate_panel
 from almanac.engine.calibration import (
     ALL_CLASSES,
     DEMAND_CLASS,
+    QuantileMap,
     ScaleFunction,
     build_pools,
+    fit_quantile_map,
+    holdout_pits,
     level_scale,
-    path_quantiles,
+    recalibrated_quantiles,
     sample_paths,
     scaled_errors,
     validate_coverage,
@@ -64,6 +68,7 @@ RECIPE_MODEL = "recipe"
 FALLBACK_CHAIN: tuple[str, ...] = ("auto_ets", "ma13", "zero")
 BASELINES: tuple[str, ...] = ("naive", "seasonal_naive", "ma13", "zero")
 SERIES_METRICS: tuple[str, ...] = ("mase", "rmsse", "mae", "bias")
+SUM_LENGTHS: tuple[int, ...] = (4, 8, 13)
 
 _ONE_WEEK = pd.Timedelta(weeks=1)
 
@@ -104,6 +109,17 @@ INTERIM_RECIPE = Recipe(
         DemandClass.SHORT: (("ma13", 1.0),),
     }
 )
+
+PRODUCTION_RECIPE = Recipe(
+    routes={
+        DemandClass.SMOOTH: (("imapa", 1.0),),
+        DemandClass.ERRATIC: (("lightgbm", 1.0), ("auto_theta", 1.0)),
+        DemandClass.INTERMITTENT: (("imapa", 1.0),),
+        DemandClass.LUMPY: (("imapa", 1.0),),
+        DemandClass.SHORT: (("naive", 1.0),),
+    }
+)
+"""The recipe chosen on the VN1 development folds (research/results/vn1/recipe.json)."""
 
 
 class RecipeForecaster:
@@ -311,12 +327,40 @@ def _forecast_frame(
     return frame
 
 
+def _quantile_maps(
+    errors: pd.DataFrame, origins: list[pd.Timestamp], last_period: pd.Timestamp, config: ForecastConfig
+) -> tuple[QuantileMap, QuantileMap]:
+    """Quantile maps for the production forecast (PIT rows whose weeks end by ``last_period``) and for the
+    coverage check at the last backtest origin (rows whose weeks end by that origin): identity maps when
+    ``config.recalibrate`` is off or there are fewer than two backtest origins."""
+    if not config.recalibrate or len(origins) < 2:
+        return QuantileMap.identity(), QuantileMap.identity()
+    pits = holdout_pits(
+        errors,
+        n_paths=config.n_sample_paths,
+        sum_lengths=SUM_LENGTHS,
+        seed=config.seed,
+        cap_quantile=config.residual_cap_quantile,
+    )
+
+    def fit(before: pd.Timestamp) -> QuantileMap:
+        return fit_quantile_map(
+            pits,
+            before=before,
+            by_class=config.recalibration_by_class,
+            min_rows=config.recalibration_min_rows,
+            mapped_below=config.recalibrate_below,
+        )
+
+    return fit(last_period), fit(origins[-1])
+
+
 def forecast(
     panel: pd.DataFrame,
     config: ForecastConfig,
     *,
     progress: ProgressCallback | None = None,
-    recipe: Recipe = INTERIM_RECIPE,
+    recipe: Recipe = PRODUCTION_RECIPE,
     scale: ScaleFunction = level_scale,
     n_jobs: int = 1,
 ) -> ForecastOutput:
@@ -325,7 +369,8 @@ def forecast(
     1. Validate the panel. 2. Classify series at the last week. 3. Backtest the recipe, the baselines
     (:data:`BASELINES`) and ``config.candidate_models`` on ``config.backtest_windows`` rolling origins.
     4. Fit the recipe on all data and forecast. 5. Build sample paths from the recipe's scaled backtest
-    errors (``scale`` gives ``s_i(o)``), read quantiles from them and check their coverage out of sample.
+    errors (``scale`` gives ``s_i(o)``, capped at ``config.residual_cap_quantile``), read quantiles from
+    them (at recalibrated levels when ``config.recalibrate``) and check their coverage out of sample.
     6. Assemble forecasts, paths, the series report and the run report. ``n_jobs`` is the number of worker
     processes the slow statistical models may use; it does not change the result. Forecasts and paths are
     byte-identical for the same input and ``config.seed``; only the report's timings vary.
@@ -355,7 +400,8 @@ def forecast(
     errors = scaled_errors(
         backtest.loc[backtest[MODEL] == RECIPE_MODEL], panel, min_history=config.min_history, scale=scale
     )
-    pools = build_pools(errors, horizon=config.horizon)
+    cap = config.residual_cap_quantile
+    pools = build_pools(errors, horizon=config.horizon, cap_quantile=cap)
     paths = sample_paths(
         mean,
         scale(panel).reindex(series_index).to_numpy(),
@@ -364,10 +410,20 @@ def forecast(
         n_paths=config.n_sample_paths,
         rng=np.random.default_rng(config.seed),
     )
-    quantiles = path_quantiles(paths, config.quantiles)
     validation_origins = sorted(pd.Timestamp(o) for o in errors[ORIGIN].unique())
+    production_map, validation_map = _quantile_maps(errors, validation_origins, last_period, config)
+    quantiles, _ = recalibrated_quantiles(
+        paths, config.quantiles, assignments[DEMAND_CLASS].tolist(), production_map
+    )
     coverage = (
-        validate_coverage(errors, quantiles=config.quantiles, n_paths=config.n_sample_paths, seed=config.seed)
+        validate_coverage(
+            errors,
+            quantiles=config.quantiles,
+            n_paths=config.n_sample_paths,
+            seed=config.seed,
+            cap_quantile=cap,
+            quantile_map=validation_map if config.recalibrate else None,
+        )
         if len(validation_origins) >= 2
         else None
     )
@@ -404,6 +460,9 @@ def forecast(
             "pool_sizes": {name: len(v) for name, v in pools.by_class.items()}
             | {ALL_CLASSES: len(pools.pooled)},
             "min_pool_size": pools.min_pool_size,
+            "residual_cap_quantile": cap,
+            "residual_cap": pools.cap,
+            "recalibration": production_map.to_json(config.quantiles) if config.recalibrate else None,
             "coverage": _coverage_json(coverage) if coverage is not None else None,
             "coverage_test_origin": validation_origins[-1].date().isoformat(),
             "coverage_pool_origins": [o.date().isoformat() for o in validation_origins[:-1]],

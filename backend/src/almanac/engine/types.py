@@ -50,7 +50,15 @@ class DemandClass(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class ForecastConfig:
-    """Settings of one forecast run. Defaults are the production recipe chosen in research/REPORT.md."""
+    """Settings of one forecast run. Defaults are the frozen production configuration
+    (research/results/FROZEN_CONFIG.json).
+
+    ``residual_cap_quantile``: scaled backtest errors are clipped at this quantile of the pool's absolute
+    errors (None: uncapped). ``recalibrate``: published quantiles are read at path levels whose
+    out-of-sample PIT hit rate in the backtest equals the nominal level, per demand class when
+    ``recalibration_by_class`` and the class has at least ``recalibration_min_rows`` rows, else pooled;
+    only nominal levels below ``recalibrate_below`` are mapped (0.5: the lower tail; 1.0: every level).
+    """
 
     horizon: int = 13
     quantiles: tuple[float, ...] = DEFAULT_QUANTILES
@@ -61,6 +69,11 @@ class ForecastConfig:
     n_sample_paths: int = 1000
     min_history: int = 8
     seed: int = 0
+    residual_cap_quantile: float | None = 0.99
+    recalibrate: bool = True
+    recalibration_by_class: bool = True
+    recalibration_min_rows: int = 500
+    recalibrate_below: float = 0.5
 
     def __post_init__(self) -> None:
         if not 1 <= self.horizon <= 52:
@@ -72,6 +85,12 @@ class ForecastConfig:
             raise ValueError("backtest_windows and backtest_step must be positive")
         if self.n_sample_paths < 100:
             raise ValueError("n_sample_paths must be at least 100")
+        if self.residual_cap_quantile is not None and not 0.5 <= self.residual_cap_quantile <= 1.0:
+            raise ValueError("residual_cap_quantile must be in [0.5, 1] or None")
+        if self.recalibration_min_rows < 1:
+            raise ValueError("recalibration_min_rows must be positive")
+        if not 0.0 < self.recalibrate_below <= 1.0:
+            raise ValueError("recalibrate_below must be in (0, 1]")
 
 
 @dataclass(frozen=True, slots=True)

@@ -100,3 +100,30 @@ Recipe rules, written before any development metric was computed: 1. The global 
 * Pipeline run of the recipe: RMSSE 1.021 [0.916, 1.162], VN1 score 0.504 [0.432, 0.590].
 
 Figures: `dev_rmsse.png` (all models), `dev_rmsse_by_class.png` (by class).
+
+## Frozen configuration (engine 1.1.0)
+
+Written by `research/experiments/final_config.py` (stages `seasonality` and `confirm`; rules
+fixed in its docstring before each run). Development data only; phase 2 was not loaded. Full record:
+`research/results/FROZEN_CONFIG.json`.
+
+Pooled seasonality (`engine.seasonality`, factors from the training weeks of each fold) around the
+chosen recipe:
+
+| Forecast | RMSSE | VN1 score | Bias |
+|---|---|---|---|
+| recipe | 1.021 [0.916, 1.162] | 0.504 [0.432, 0.590] | 0.50 |
+| recipe + pooled seasonality | 1.037 [0.930, 1.175] | 0.572 [0.500, 0.650] | 1.36 |
+
+Paired RMSSE seasonal minus plain +0.0151 [+0.0096, +0.0200]; VN1 score +0.0678 [+0.0031, +0.0898].
+By class: smooth +0.0460 [+0.0267, +0.0654]; erratic +0.0369 [+0.0193, +0.0555]; intermittent +0.0050 [+0.0006, +0.0099]; lumpy -0.0037 [-0.0107, +0.0036]; short +0.0017 [-0.0132, +0.0158]. By fold: p0-2023-01-02 -0.0107 [-0.0172, -0.0044]; p0-2023-04-03 -0.0048 [-0.0099, +0.0002]; p0-2023-07-03 +0.0211 [+0.0171, +0.0255]; phase1 +0.0382 [+0.0284, +0.0478].
+Rule: adopt pooled seasonality only if the paired RMSSE difference (seasonal minus plain) has a 95% interval entirely below 0. Decision: not adopted
+(the decisive VN2 effect does not carry over: the yearly factors forecast a November peak in
+phase 1 that VN1 did not have).
+
+Confirmation: `engine.pipeline.forecast(train, ForecastConfig())` with the frozen defaults on each
+fold: RMSSE 1.021 [0.916, 1.162], VN1 score 0.504 [0.432, 0.590], MASE 1.489 [1.277, 1.755],
+bias 0.50; the point forecasts equal the recipe backtest above (largest
+absolute difference 0).
+Out-of-sample PIT coverage of the published 80% / 90% intervals (mean over the 13 single weeks): 79.2% / 89.5% (engine 1.0.0: 66.1% / 80.2%); details in
+`research/results/calibration/SUMMARY.md`.

@@ -136,3 +136,99 @@ default changed: False.
 
 Figures: `coverage_dev.png` (coverage against nominal, before and after), `scale_study.png`
 (scale variants).
+
+## Frozen configuration: residual cap and quantile-level recalibration (engine 1.1.0)
+
+Written by `research/experiments/final_config.py` (stages `recalibration` and `confirm`; the rules
+and amendment 1 are in its docstring, each written before the runs it governs). Development data only;
+phase 2 was not loaded. Full record: `research/results/FROZEN_CONFIG.json`.
+
+### Residual cap (adopted as a bug fix)
+
+Scaled errors are clipped at the 99th percentile of the pool's absolute errors (`build_pools(...,
+cap_quantile=0.99)`), a deliberate deviation from the scale rule above: rare huge scaled errors of
+series whose scale was tiny made some SKUs' mean cover demand exceed their 95th percentile. At
+phase 1 the cap is 19.9 scales; SKUs with mean 13-week path sum above its
+95th percentile: 1 without, 0 with
+the cap;
+largest ratio of that mean to the point-forecast sum: 581 -> 225 (99th
+percentile 15.0 -> 6.1).
+Paired SQL cap99 minus baseline: weeks -0.0000 [-0.0000, -0.0000]; sum4 -0.0000 [-0.0000, +0.0000]; sum8 -0.0011 [-0.0013, -0.0008]; sum13 -0.0037 [-0.0046, -0.0029].
+
+### Recalibration on the test origins of this study
+
+For a test origin T, PIT rows come from holdout paths at strictly earlier backtest origins (each drawn
+from the origins before it), only rows whose weeks all precede T; the map reads nominal level tau at
+the path level whose hit rate in those rows was tau (`engine.calibration.fit_quantile_map`), per class
+with a pooled fallback (500 rows), single weeks and sums separately. A calibration-only backtest
+origin, 2022-10-03, gives the first test origin a map; the test paths are exactly those above.
+Coverage of a quantile read at level l counts the randomized-PIT hit at l.
+
+| Configuration | Coverage error mean / max | weeks 50 / 80 / 90% | sum13 50 / 80 / 90% | SQL weeks vs cap99 | SQL sum4 vs cap99 | SQL sum8 vs cap99 | SQL sum13 vs cap99 |
+|---|---|---|---|---|---|---|---|
+| baseline | 12.7 / 17.3 | 35.9 / 65.5 / 79.6 | 34.3 / 67.1 / 80.8 | - | - | - | - |
+| cap99 | 12.8 / 17.3 | 35.9 / 65.5 / 79.6 | 34.3 / 66.9 / 80.1 | - | - | - | - |
+| cap99_recal_pooled | 3.4 / 5.7 | 47.9 / 77.0 / 88.2 | 44.3 / 75.9 / 86.7 | -0.0035 [-0.0063, -0.0008] | +0.0006 [-0.0023, +0.0034] | +0.0013 [-0.0015, +0.0041] | -0.0029 [-0.0060, +0.0002] |
+| cap99_recal_class | 3.3 / 4.6 | 48.1 / 76.8 / 87.7 | 45.4 / 75.7 / 86.7 | -0.0064 [-0.0095, -0.0032] | +0.0004 [-0.0027, +0.0035] | -0.0003 [-0.0037, +0.0030] | -0.0043 [-0.0081, -0.0007] |
+| cap99_recal_class_lower | 1.3 / 4.4 | 54.4 / 79.4 / 89.6 | 52.1 / 79.2 / 88.6 | -0.0046 [-0.0057, -0.0035] | +0.0003 [-0.0010, +0.0016] | -0.0002 [-0.0016, +0.0010] | -0.0012 [-0.0025, +0.0001] |
+| cap99_recal_class_stepmap | 2.9 / 6.6 | 48.1 / 76.8 / 87.7 | 43.4 / 77.5 / 87.9 | -0.0064 [-0.0095, -0.0032] | -0.0004 [-0.0032, +0.0027] | -0.0010 [-0.0039, +0.0021] | -0.0037 [-0.0074, -0.0002] |
+
+Rule (pre-registered): adopt a recalibration candidate only if, against cap99, its mean absolute coverage error (PIT; 50/80/90%; weeks and 4/8/13-week sums; all series) is lower and no target's (weeks, sum4, sum8, sum13) paired SQL difference has a 95% interval entirely above 0; lowest coverage error among those. Passing: cap99_recal_pooled, cap99_recal_class; chosen `cap99_recal_class`. Amendment 1 variant `cap99_recal_class_lower` (lower tail only): passes True. `cap99_recal_class_stepmap` (diagnostic) applies the
+single-week map to sums: its sum coverage is as close to nominal and its sum SQL equal or better
+(stepmap minus own sum map: sum4 -0.0008 [-0.0015, -0.0001]; sum8 -0.0006 [-0.0016, +0.0003]; sum13 +0.0005 [-0.0005, +0.0015]), so sums do not need a map of their own; the engine still fits one (it is only reported).
+
+Quantile hit rates (PIT, single weeks / 13-week sum):
+
+| Configuration | q0.05 | q0.1 | q0.25 | q0.5 | q0.75 | q0.9 | q0.95 |
+|---|---|---|---|---|---|---|---|
+| cap99 | 14.8 / 14.1 | 23.3 / 22.3 | 41.8 / 40.6 | 63.0 / 59.4 | 78.2 / 75.3 | 89.3 / 89.3 | 94.5 / 94.3 |
+| cap99_recal_class | 4.7 / 5.5 | 9.3 / 9.7 | 23.0 / 22.3 | 47.3 / 46.4 | 71.5 / 68.9 | 86.7 / 86.0 | 92.8 / 92.4 |
+| cap99_recal_class_lower | 4.7 / 5.5 | 9.3 / 9.7 | 23.0 / 22.3 | 63.0 / 59.4 | 78.2 / 75.3 | 89.3 / 89.3 | 94.5 / 94.3 |
+
+### Production configuration: `pipeline.forecast` on the four development folds (amendment 1)
+
+Each fold's training weeks through `engine.pipeline.forecast` (4 backtest origins 4 weeks apart, as in
+production), scored on the 13 weeks after the fold: `frozen` = the 1.1.0 defaults (cap99, lower-tail
+map), `two_sided` = every level mapped, `cap99` = no recalibration, `legacy` = engine 1.0.0
+calibration. Published per-week quantiles; sums read from the paths at the sum map's levels.
+
+| Configuration | Coverage error mean / max | weeks 80% | weeks 90% | sum13 80% | sum13 90% | weeks 50% |
+|---|---|---|---|---|---|---|
+| legacy | 12.4 / 16.4 | 66.1 [65.2, 67.0] | 80.2 [79.5, 80.8] | 67.0 [65.9, 68.0] | 80.6 [79.7, 81.5] | 35.9 [35.0, 36.7] |
+| cap99 | 12.5 / 16.4 | 66.1 [65.2, 67.0] | 80.2 [79.5, 80.8] | 66.8 [65.7, 67.9] | 80.2 [79.3, 81.1] | 35.9 [35.0, 36.7] |
+| two_sided | 0.7 / 1.6 | 79.2 [78.6, 79.9] | 89.4 [89.0, 89.9] | 78.9 [77.9, 79.8] | 88.9 [88.2, 89.6] | 50.1 [49.4, 50.9] |
+| frozen | 0.9 / 3.5 | 79.2 [78.5, 79.8] | 89.5 [89.0, 89.9] | 79.2 [78.3, 80.2] | 88.9 [88.1, 89.6] | 53.5 [52.6, 54.3] |
+
+| Paired SQL difference | weeks | sum4 | sum8 | sum13 |
+|---|---|---|---|---|
+| frozen_minus_cap99 | -0.0051 [-0.0061, -0.0042] | -0.0007 [-0.0019, +0.0004] | -0.0014 [-0.0026, -0.0003] | -0.0028 [-0.0039, -0.0015] |
+| two_sided_minus_cap99 | +0.0065 [+0.0034, +0.0100] | +0.0040 [+0.0017, +0.0064] | +0.0045 [+0.0021, +0.0071] | +0.0035 [+0.0005, +0.0065] |
+| frozen_minus_legacy | -0.0051 [-0.0061, -0.0042] | -0.0008 [-0.0020, +0.0003] | -0.0030 [-0.0041, -0.0019] | -0.0071 [-0.0084, -0.0058] |
+| cap99_minus_legacy | -0.0000 [-0.0000, +0.0000] | -0.0001 [-0.0001, -0.0000] | -0.0015 [-0.0019, -0.0012] | -0.0043 [-0.0051, -0.0035] |
+
+SQL of the frozen configuration: weeks 0.579 [0.475, 0.707], sum13 0.471 [0.369, 0.600]; Winkler 80% weeks 10.830 [8.761, 13.400] (legacy 10.944 [8.881, 13.542]).
+
+Amendment 1 checks against cap99 in this configuration: frozen: coverage error 0.9 points, SQL reliably worse on none, passes True; two_sided: coverage error 0.7 points, SQL reliably worse on weeks, sum4, sum8, sum13, passes False. Decision: `cap99_recal_class_lower`.
+
+PIT coverage of 80% / 90% intervals per class (frozen; legacy in parentheses):
+
+| Class | n | weeks | sum4 | sum8 | sum13 |
+|---|---|---|---|---|---|
+| smooth | 577 | 75.2 / 86.8 (71.7 / 81.9) | 76.7 / 89.3 (72.3 / 84.7) | 74.2 / 85.8 (69.7 / 81.7) | 72.3 / 85.0 (67.9 / 79.6) |
+| erratic | 437 | 78.7 / 89.5 (72.9 / 84.4) | 80.8 / 91.4 (75.5 / 86.3) | 78.4 / 90.1 (73.7 / 84.9) | 77.2 / 89.1 (72.5 / 84.6) |
+| intermittent | 1032 | 79.9 / 89.9 (59.9 / 76.7) | 80.4 / 90.0 (62.6 / 77.9) | 80.0 / 89.3 (61.9 / 77.1) | 79.6 / 89.2 (61.3 / 76.6) |
+| lumpy | 575 | 79.4 / 89.6 (62.1 / 77.5) | 80.0 / 89.6 (65.2 / 78.8) | 79.3 / 88.9 (64.9 / 78.8) | 80.0 / 88.5 (65.3 / 79.8) |
+| short | 611 | 72.2 / 86.3 (63.8 / 79.6) | 76.2 / 89.2 (66.1 / 83.1) | 75.7 / 88.4 (65.9 / 82.6) | 76.1 / 87.1 (67.0 / 82.8) |
+
+H4 on development data: the published 80% and 90% intervals of the frozen configuration are within 5
+points of nominal for single weeks and all sums: True. The raw sample paths are unchanged, so for
+them H4 stays refuted (their lower tail is still too high); the median is still read at its nominal
+level and is hit about 64% of the time, which leaves the 50% interval a few points wide of nominal.
+
+Why the paths are not recalibrated: inventory decisions use the upper part of the cover-demand
+distribution (service levels and cost fractiles above 0.5), whose quantiles are already within about a
+point of nominal (q0.9 / q0.95 hit 90.1% / 95.0% for single weeks, 90.3% / 94.5% for 13-week sums,
+frozen pipeline); remapping the paths' upper levels made SQL reliably worse above; a per-value
+transform of the paths would change the week-to-week dependence that lead-time sums rely on; and the
+VN2 decision evidence (H5) was obtained with these paths. Known effect left in place: the paths'
+lower tail is too high, so lost-sales simulation slightly understates the stock left at arrival.

@@ -1,6 +1,7 @@
 import dataclasses
 import json
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -9,11 +10,13 @@ import pytest
 
 from almanac.engine import ENGINE_VERSION
 from almanac.engine.calendar import regularize
+from almanac.engine.calibration import path_quantiles
 from almanac.engine.models import registry
 from almanac.engine.models.baselines import Naive
 from almanac.engine.models.registry import ModelSettings
 from almanac.engine.pipeline import (
     INTERIM_RECIPE,
+    PRODUCTION_RECIPE,
     Recipe,
     RecipeForecaster,
     data_fingerprint,
@@ -84,7 +87,7 @@ def test_forecast_output_contract(panel: pd.DataFrame, output: ForecastOutput) -
     assert report["series_id"].tolist() == output.series_index.tolist()
     for column in ("demand_class", "history_weeks", "model", "fallback", "backtest_mase", "backtest_bias"):
         assert column in report.columns
-    routes = {c: INTERIM_RECIPE.label(c) for c in DemandClass}
+    routes = {c: PRODUCTION_RECIPE.label(c) for c in DemandClass}
     assert (report["model"] == report["demand_class"].map(routes)).all()
     assert (report["fallback"] == "").all()
     assert report.loc[report["series_id"] == "new0", "backtest_mase"].isna().all()  # too new to backtest
@@ -110,6 +113,11 @@ def test_forecast_report_is_json_and_complete(panel: pd.DataFrame, output: Forec
     origins = report["backtest"]["origins"]
     assert report["calibration"]["coverage_test_origin"] == origins[-1]
     assert report["calibration"]["coverage_pool_origins"] == origins[:-1]
+    assert report["calibration"]["residual_cap_quantile"] == 0.99
+    assert report["calibration"]["residual_cap"] > 0
+    recalibration = report["calibration"]["recalibration"]
+    assert recalibration["mapped_below"] == CONFIG.recalibrate_below
+    assert recalibration["min_rows"] == CONFIG.recalibration_min_rows
     assert set(report["timings_seconds"]) == {
         "validate",
         "classify",
@@ -245,3 +253,53 @@ def test_recipe_forecaster_classifies_its_own_training_data(panel: pd.DataFrame)
     assert "new2" not in assignments.index  # starts after the origin
     assert assignments.loc["new4", "demand_class"] == "short"  # two weeks of history at the origin
     assert assignments.loc["new4", "model"] == "ma13"
+
+
+def test_recalibrated_quantiles_are_path_quantiles_at_the_reported_levels(panel: pd.DataFrame) -> None:
+    config = dataclasses.replace(CONFIG, recalibration_min_rows=20)
+    output = forecast(panel, config)
+    recalibration = output.report["calibration"]["recalibration"]
+    assert set(recalibration["levels"]) >= {"step"}
+    step_levels = recalibration["levels"]["step"]
+    classes = output.series_report.set_index("series_id").loc[output.series_index, "demand_class"]
+    q_columns = [quantile_column(q) for q in config.quantiles]
+    published = output.forecasts[q_columns].to_numpy().reshape(len(classes), config.horizon, -1)
+    for i, demand_class in enumerate(classes):
+        entry = step_levels.get(demand_class, step_levels["all"])
+        levels = [entry[c] for c in q_columns]
+        assert levels == sorted(levels)
+        for q, level in zip(config.quantiles, levels, strict=True):
+            assert level == q if q >= config.recalibrate_below else level <= config.recalibrate_below
+        expected = np.quantile(output.sample_paths[i], levels, axis=0).T
+        np.testing.assert_allclose(published[i], expected, rtol=1e-5, atol=1e-5)
+    # Paths are not recalibrated: the same seed gives the same paths with recalibration off.
+    plain = forecast(panel, dataclasses.replace(config, recalibrate=False))
+    assert plain.sample_paths.tobytes() == output.sample_paths.tobytes()
+    assert plain.report["calibration"]["recalibration"] is None
+    np.testing.assert_allclose(
+        plain.forecasts[q_columns].to_numpy().reshape(published.shape),
+        path_quantiles(plain.sample_paths, config.quantiles),
+    )
+
+
+def test_config_validates_calibration_settings() -> None:
+    with pytest.raises(ValueError, match="residual_cap_quantile"):
+        ForecastConfig(residual_cap_quantile=0.2)
+    with pytest.raises(ValueError, match="recalibration_min_rows"):
+        ForecastConfig(recalibration_min_rows=0)
+    with pytest.raises(ValueError, match="recalibrate_below"):
+        ForecastConfig(recalibrate_below=0.0)
+
+
+FROZEN_CONFIG = Path(__file__).resolve().parents[3] / "research" / "results" / "FROZEN_CONFIG.json"
+
+
+@pytest.mark.skipif(not FROZEN_CONFIG.exists(), reason="research results not present")
+def test_defaults_are_the_frozen_configuration() -> None:
+    frozen = json.loads(FROZEN_CONFIG.read_text())
+    assert frozen["engine_version"] == ENGINE_VERSION
+    assert frozen["recipe"] == PRODUCTION_RECIPE.to_json()
+    defaults = dataclasses.asdict(ForecastConfig())
+    assert {k: list(v) if isinstance(v, tuple) else v for k, v in defaults.items()} == frozen[
+        "forecast_config"
+    ]

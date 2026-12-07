@@ -1,14 +1,21 @@
+import dataclasses
+
 import numpy as np
 import pandas as pd
 import pytest
 
 from almanac.engine.backtest import run_backtest
 from almanac.engine.calibration import (
+    QuantileMap,
     build_pools,
+    coverage_table,
+    fit_quantile_map,
     holdout_forecasts,
+    holdout_pits,
     level_scale,
     path_quantiles,
     pit_hits,
+    recalibrated_quantiles,
     sample_paths,
     scaled_errors,
     validate_coverage,
@@ -278,3 +285,226 @@ def test_validate_coverage_needs_an_earlier_origin() -> None:
     two_origins = errors_frame({"smooth": 5}, origins=2)  # one week apart: only step 1 can be scored
     result = validate_coverage(two_origins, quantiles=[0.1, 0.9], min_pool_size=1)
     assert set(zip(result["aggregation"], result["k"], strict=True)) == {("step", 1)}
+
+
+# --- residual cap ---------------------------------------------------------------------------------------
+
+
+def test_build_pools_caps_errors_at_a_quantile_of_the_pool() -> None:
+    errors = errors_frame({"smooth": 60, "lumpy": 60}, horizon=3)
+    errors.loc[errors.index[:3], "error"] = 1e4  # one vector from a series whose scale was tiny
+    uncapped = build_pools(errors, horizon=3)
+    assert uncapped.cap is None
+    assert uncapped.pooled.max() == 1e4
+    capped = build_pools(errors, horizon=3, cap_quantile=0.99)
+    expected = float(np.quantile(np.abs(uncapped.pooled), 0.99))
+    assert capped.cap == pytest.approx(expected)
+    assert np.abs(capped.pooled).max() == pytest.approx(expected)
+    np.testing.assert_array_equal(capped.pooled, np.clip(uncapped.pooled, -expected, expected))
+    assert sum(len(v) for v in capped.by_class.values()) == len(capped.pooled)
+    with pytest.raises(ValueError, match="cap_quantile"):
+        build_pools(errors, horizon=3, cap_quantile=0.0)
+
+
+def pathological_errors(horizon: int = 13, n: int = 500, seed: int = 5) -> pd.DataFrame:
+    """A pool of ordinary scaled errors plus one vector of +5,000 scales at every step: the error vector
+    of a series whose scale was 0.1 unit when it sold 500 units."""
+    rng = np.random.default_rng(seed)
+    values = rng.normal(0.0, 1.0, (n + 1, horizon))
+    values[-1] = 5_000.0
+    return pd.DataFrame(
+        {
+            "origin": START,
+            "series_id": np.repeat([f"s{i}" for i in range(n + 1)], horizon),
+            "demand_class": "smooth",
+            "step": np.tile(np.arange(1, horizon + 1), n + 1),
+            "y": 0.0,
+            "mean": 0.0,
+            "scale": 1.0,
+            "error": values.ravel(),
+        }
+    )
+
+
+def test_capped_pools_keep_lead_time_sums_sane_for_a_pathological_pool() -> None:
+    errors = pathological_errors()
+    rng = np.random.default_rng(0)
+    mean = rng.uniform(0.5, 20.0, (40, 1)) * np.ones((1, 13))
+    scale = mean[:, 0] * rng.uniform(0.5, 2.0, 40)
+    classes = ["smooth"] * 40
+    point_sum = mean.sum(axis=1)
+
+    def sums(cap: float | None) -> np.ndarray:
+        pools = build_pools(errors, horizon=13, cap_quantile=cap)
+        paths = sample_paths(mean, scale, classes, pools, n_paths=1000, rng=np.random.default_rng(1))
+        total: np.ndarray = paths.sum(axis=2, dtype=np.float64)
+        return total
+
+    capped = sums(0.99)
+    assert (capped.mean(axis=1) <= np.quantile(capped, 0.995, axis=1)).all()
+    assert (capped.mean(axis=1) <= 3.0 * point_sum).all()
+    # Without the cap the same pool gives SKUs whose mean 13-week demand is many times the point forecast
+    # and above nearly all of their own paths: the product bug the cap fixes.
+    raw = sums(None)
+    assert (raw.mean(axis=1) > 10.0 * point_sum).any()
+    assert (raw.mean(axis=1) > np.quantile(raw, 0.995, axis=1)).any()
+
+
+# --- quantile-level recalibration -----------------------------------------------------------------------
+
+
+def pit_rows(
+    below: np.ndarray, at: np.ndarray, *, origin_week: int = 0, k: int = 1, aggregation: str = "step"
+) -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "origin": START + pd.Timedelta(weeks=origin_week),
+            "series_id": [f"s{i}" for i in range(len(below))],
+            "demand_class": np.where(np.arange(len(below)) % 2 == 0, "smooth", "lumpy"),
+            "aggregation": aggregation,
+            "k": k,
+            "cdf_below": below,
+            "cdf_at": at,
+        }
+    )
+
+
+def test_quantile_map_is_identity_when_calibrated() -> None:
+    p = (np.arange(4000) + 0.5) / 4000  # continuous, exactly uniform PITs
+    continuous = fit_quantile_map(pit_rows(p, p), min_rows=100)
+    tau = np.array([0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95])
+    np.testing.assert_allclose(continuous.levels(tau), tau, atol=2e-3)
+    # With an atom at zero (60% of the mass, hit 60% of the time) the randomized PIT is uniform too.
+    rng = np.random.default_rng(3)
+    zero = rng.random(20_000) < 0.6
+    upper = rng.uniform(0.6, 1.0, 20_000)
+    atoms = fit_quantile_map(pit_rows(np.where(zero, 0.0, upper), np.where(zero, 0.6, upper)), min_rows=100)
+    np.testing.assert_allclose(atoms.levels(tau), tau, atol=0.015)
+    assert QuantileMap.identity().levels(tau).tolist() == tau.tolist()
+
+
+def test_quantile_map_inverts_the_hit_rates_and_is_monotone() -> None:
+    # PIT = U**2: hit rate H(t) = sqrt(t), so the level with hit rate tau is tau**2 (the lower tail is too
+    # high, as in the VN1 study).
+    u = (np.arange(10_000) + 0.5) / 10_000
+    qmap = fit_quantile_map(pit_rows(u**2, u**2), min_rows=100)
+    tau = np.array([0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95])
+    np.testing.assert_allclose(qmap.levels(tau), tau**2, atol=2e-3)
+    fine = np.linspace(0.0, 1.0, 2001)
+    rng = np.random.default_rng(8)
+    below = rng.uniform(0, 1, 3000) ** 3
+    noisy = fit_quantile_map(
+        pit_rows(below, np.minimum(below + rng.uniform(0, 0.3, 3000), 1.0)), min_rows=100
+    )
+    for demand_class in ("all", "smooth", "lumpy", "never_seen"):
+        levels = noisy.levels(fine, demand_class=demand_class)
+        assert (np.diff(levels) >= 0).all()
+        assert levels.min() >= 0.0
+        assert levels.max() <= 1.0
+    lower_only = dataclasses.replace(qmap, mapped_below=0.5)
+    np.testing.assert_allclose(lower_only.levels(tau[:3]), tau[:3] ** 2, atol=2e-3)
+    assert lower_only.levels(tau[3:]).tolist() == tau[3:].tolist()
+    assert (np.diff(lower_only.levels(fine)) >= 0).all()
+
+
+def test_quantile_map_falls_back_to_pooled_then_identity() -> None:
+    u = (np.arange(2000) + 0.5) / 2000
+    rows = pit_rows(u**2, u**2)
+    rows.loc[rows.index[:30], "demand_class"] = "short"  # too few rows for its own curve
+    qmap = fit_quantile_map(rows, min_rows=500)
+    assert set(qmap.hit_rates["step"]) == {"all", "smooth", "lumpy"}
+    assert "sum" not in qmap.hit_rates
+    np.testing.assert_array_equal(qmap.levels([0.1, 0.9], demand_class="short"), qmap.levels([0.1, 0.9]))
+    assert qmap.levels([0.1, 0.9], aggregation="sum").tolist() == [0.1, 0.9]  # no sum rows: identity
+    pooled_only = fit_quantile_map(rows, by_class=False, min_rows=500)
+    assert set(pooled_only.hit_rates["step"]) == {"all"}
+    assert fit_quantile_map(rows.iloc[:100], min_rows=500).hit_rates == {}
+    with pytest.raises(ValueError, match="min_rows"):
+        fit_quantile_map(rows, min_rows=0)
+    with pytest.raises(ValueError, match="mapped_below"):
+        fit_quantile_map(rows, mapped_below=0.0)
+
+
+def test_quantile_map_uses_only_rows_whose_weeks_precede_the_origin() -> None:
+    u = (np.arange(3000) + 0.5) / 3000
+    early = pit_rows(u**2, u**2, origin_week=0, k=4)
+    # Week 8 is the evaluated origin: origin 4's step 4 ends at week 8 (allowed), its 5-week sum at week 9.
+    edge = pit_rows(u**2, u**2, origin_week=4, k=4)
+    late = pit_rows(np.ones(3000), np.ones(3000), origin_week=4, k=5)  # all actuals above every path
+    late_sum = late.assign(aggregation="sum")
+    before = START + pd.Timedelta(weeks=8)
+    leaked = fit_quantile_map(pd.concat([early, edge, late, late_sum]), before=before, min_rows=100)
+    clean = fit_quantile_map(pd.concat([early, edge]), min_rows=100)
+    tau = np.linspace(0.01, 0.99, 50)
+    np.testing.assert_array_equal(leaked.levels(tau), clean.levels(tau))
+    assert "sum" not in leaked.hit_rates
+    everything = fit_quantile_map(pd.concat([early, edge, late]), min_rows=100)
+    assert not np.allclose(everything.levels(tau), clean.levels(tau))
+
+
+def test_holdout_pits_are_built_from_earlier_origins_only() -> None:
+    errors = exchangeable_errors(horizon=4, origins=4, spacing=4, n=120)
+    pits = holdout_pits(errors, n_paths=200, sum_lengths=(2, 4), min_pool_size=10)
+    origins = sorted(errors["origin"].unique())
+    assert sorted(pits["origin"].unique()) == origins[1:]
+    assert list(pits.columns) == [
+        "origin",
+        "series_id",
+        "demand_class",
+        "aggregation",
+        "k",
+        "cdf_below",
+        "cdf_at",
+    ]
+    # Errors of the last origin are never pooled: they cannot change any PIT row.
+    last = errors["origin"] == origins[-1]
+    again = holdout_pits(
+        errors.assign(error=errors["error"].where(~last, 1e6)),
+        n_paths=200,
+        sum_lengths=(2, 4),
+        min_pool_size=10,
+    )
+    pd.testing.assert_frame_equal(again, pits)
+    assert holdout_pits(errors.loc[errors["origin"] == origins[0]]).empty
+
+
+def test_recalibrated_holdout_reads_quantiles_at_the_mapped_levels() -> None:
+    errors = exchangeable_errors(horizon=4, origins=3, spacing=4, n=300)
+    quantiles = [0.1, 0.5, 0.9]
+    u = (np.arange(4000) + 0.5) / 4000
+    qmap = fit_quantile_map(pit_rows(u**2, u**2), min_rows=100)
+    plain = holdout_forecasts(errors, quantiles=quantiles, n_paths=400, sum_lengths=(4,), seed=3)
+    mapped = holdout_forecasts(
+        errors, quantiles=quantiles, n_paths=400, sum_lengths=(4,), seed=3, quantile_map=qmap
+    )
+    for q in quantiles:
+        np.testing.assert_allclose(
+            mapped[f"level_q{q:g}"].loc[mapped["aggregation"] == "step"], q**2, atol=2e-3
+        )
+        assert mapped[f"level_q{q:g}"].loc[mapped["aggregation"] == "sum"].tolist() == [q] * 300
+    np.testing.assert_array_equal(mapped[["cdf_below", "cdf_at"]], plain[["cdf_below", "cdf_at"]])
+    steps = mapped["aggregation"] == "step"
+    assert (mapped.loc[steps, "q0.1"] <= plain.loc[steps, "q0.1"] + 1e-9).all()
+    table = coverage_table(mapped, quantiles=quantiles)
+    hit = table.loc[(table["demand_class"] == "all") & (table["aggregation"] == "step") & (table["k"] == 1)]
+    # The paths are calibrated, so reading them at q**2 gives hit rates near q**2.
+    observed = hit.loc[hit["kind"] == "quantile"].set_index("nominal")["observed"]
+    np.testing.assert_allclose(observed.to_numpy(), np.array(quantiles) ** 2, atol=0.06)
+
+
+def test_recalibrated_quantiles_match_numpy_per_class() -> None:
+    paths = np.random.default_rng(2).gamma(2.0, 1.0, (4, 500, 3)).astype(np.float32)
+    u = (np.arange(4000) + 0.5) / 4000
+    rows = pd.concat([pit_rows(u**2, u**2), pit_rows(u, u).assign(demand_class="erratic")])
+    qmap = fit_quantile_map(rows, min_rows=100)
+    classes = ["smooth", "erratic", "short", "smooth"]
+    values, levels = recalibrated_quantiles(paths, [0.1, 0.5, 0.9], classes, qmap)
+    assert values.shape == (4, 3, 3)
+    for i, demand_class in enumerate(classes):
+        expected = qmap.levels([0.1, 0.5, 0.9], demand_class=demand_class)
+        np.testing.assert_array_equal(levels[i], expected)
+        np.testing.assert_allclose(values[i], np.quantile(paths[i], expected, axis=0).T)
+    identity, _ = recalibrated_quantiles(paths, [0.1, 0.5, 0.9], classes, QuantileMap.identity())
+    np.testing.assert_allclose(identity, path_quantiles(paths, [0.1, 0.5, 0.9]))
+    with pytest.raises(ValueError, match="one entry per series"):
+        recalibrated_quantiles(paths, [0.5], classes[:3], qmap)

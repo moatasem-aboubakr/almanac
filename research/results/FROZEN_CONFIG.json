@@ -1,0 +1,168 @@
+{
+  "engine_version": "1.1.0",
+  "frozen_on": "VN1 development folds only (3 phase-0 origins and phase 1), 2,500-series subsample; VN2 development replay; no final-test data loaded",
+  "description": "engine.pipeline.forecast(panel, ForecastConfig()) with its defaults is the production configuration: the per-class recipe below; LightGBM = registry 'lightgbm' (Tweedie objective, price features, no calendar features); residual sample paths with scale level_scale (13-week mean, floor 0.1 unit), scaled errors capped at the 99th percentile of the pool's absolute errors; published quantiles below the median (q0.05, q0.1, q0.25) read at recalibrated path levels estimated out of sample from the backtest origins, per demand class with a pooled fallback; the median and upper quantiles read at their nominal levels; sample paths (used for inventory decisions) not recalibrated; no pooled seasonality.",
+  "recipe": {
+    "smooth": [
+      [
+        "imapa",
+        1.0
+      ]
+    ],
+    "erratic": [
+      [
+        "lightgbm",
+        1.0
+      ],
+      [
+        "auto_theta",
+        1.0
+      ]
+    ],
+    "intermittent": [
+      [
+        "imapa",
+        1.0
+      ]
+    ],
+    "lumpy": [
+      [
+        "imapa",
+        1.0
+      ]
+    ],
+    "short": [
+      [
+        "naive",
+        1.0
+      ]
+    ]
+  },
+  "lightgbm_variant": {
+    "name": "lgb_tweedie_nocal",
+    "overrides": {
+      "objective": "tweedie",
+      "use_price": true,
+      "use_calendar": false
+    }
+  },
+  "fallback_chain": [
+    "auto_ets",
+    "ma13",
+    "zero"
+  ],
+  "scale": {
+    "function": "level_scale",
+    "window": 13,
+    "floor": 0.1,
+    "relative_floor": 0.0
+  },
+  "residual_cap": {
+    "quantile": 0.99,
+    "of": "absolute scaled errors of all vectors in the pool (all classes and steps)",
+    "status": "deliberate deviation from the scale rule of calibration/SUMMARY.md, adopted as a bug fix"
+  },
+  "recalibration": {
+    "enabled": true,
+    "by_class": true,
+    "min_rows": 500,
+    "recalibrate_below": 0.5,
+    "grid_size": 1001,
+    "targets": "single weeks and multi-week sums mapped separately (the sum map is reported; the published per-week quantiles use the single-week map)",
+    "pit_rows": "holdout_pits over the backtest origins (4 origins, 4 weeks apart): rows whose scored weeks end by the forecast origin",
+    "rule": "adopt a recalibration candidate only if, against cap99, its mean absolute coverage error (PIT; 50/80/90%; weeks and 4/8/13-week sums; all series) is lower and no target's (weeks, sum4, sum8, sum13) paired SQL difference has a 95% interval entirely above 0; lowest coverage error among those",
+    "pre_registered_decision": "cap99_recal_class",
+    "amendment_1": "two-sided map failed the SQL criterion in the production configuration; the lower-tail variant is adopted only if it passes the rule in both stages (see final_config.py)",
+    "decision": "cap99_recal_class_lower",
+    "checks_production_configuration": {
+      "frozen": {
+        "mean_abs_coverage_error": 0.008923535100295005,
+        "coverage_error_falls": true,
+        "sql_reliably_worse_on": [],
+        "passes": true
+      },
+      "two_sided": {
+        "mean_abs_coverage_error": 0.007360796077324168,
+        "coverage_error_falls": true,
+        "sql_reliably_worse_on": [
+          "weeks",
+          "sum4",
+          "sum8",
+          "sum13"
+        ],
+        "passes": false
+      }
+    },
+    "mean_abs_coverage_error_dev_test_origins": {
+      "baseline": 0.12717575936632164,
+      "cap99": 0.12842311807333717,
+      "cap99_recal_pooled": 0.033535535276771326,
+      "cap99_recal_class": 0.03316704325871798,
+      "cap99_recal_class_lower": 0.012561333214161178
+    }
+  },
+  "seasonality": {
+    "pooled": false,
+    "rule": "adopt pooled seasonality only if the paired RMSSE difference (seasonal minus plain) has a 95% interval entirely below 0",
+    "rmsse_seasonal_minus_plain": {
+      "mean_difference": 0.01511946860871027,
+      "ci_low": 0.009552575568548384,
+      "ci_high": 0.020003894877384642,
+      "n_series": 2500
+    },
+    "vn1_seasonal_minus_plain": {
+      "mean_difference": 0.06783504368530384,
+      "ci_low": 0.0031098770796709175,
+      "ci_high": 0.08979030252638022,
+      "n_series": 2500
+    }
+  },
+  "forecast_config": {
+    "horizon": 13,
+    "quantiles": [
+      0.05,
+      0.1,
+      0.25,
+      0.5,
+      0.75,
+      0.9,
+      0.95
+    ],
+    "season_length": 52,
+    "backtest_windows": 4,
+    "backtest_step": 4,
+    "candidate_models": [],
+    "n_sample_paths": 1000,
+    "min_history": 8,
+    "seed": 0,
+    "residual_cap_quantile": 0.99,
+    "recalibrate": true,
+    "recalibration_by_class": true,
+    "recalibration_min_rows": 500,
+    "recalibrate_below": 0.5
+  },
+  "development_evidence": {
+    "rmsse": {
+      "value": 1.021443555125113,
+      "ci_low": 0.9160400169488127,
+      "ci_high": 1.161607185588723
+    },
+    "vn1": {
+      "value": 0.5040138807161808,
+      "ci_low": 0.4317478678321027,
+      "ci_high": 0.5902336729501023
+    },
+    "mean_abs_coverage_error": {
+      "frozen": 0.008923535100295005,
+      "two_sided": 0.007360796077324168,
+      "cap99": 0.12451055999595943,
+      "legacy": 0.12383000444040387
+    }
+  },
+  "result_files": [
+    "research/results/vn1/recipe.json",
+    "research/results/vn1/seasonality.json",
+    "research/results/calibration/recalibration.json",
+    "research/results/vn1/frozen_confirm.json"
+  ]
+}

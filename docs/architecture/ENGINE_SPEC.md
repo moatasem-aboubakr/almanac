@@ -4,6 +4,11 @@
 (except where a function explicitly takes a path). The worker and the offline benchmark call the same
 functions. Data contracts are in `backend/src/almanac/engine/types.py`.
 
+Engine version 1.1.0 (`almanac.engine.ENGINE_VERSION`): the production configuration frozen on development
+data in `research/results/FROZEN_CONFIG.json`. The defaults of `pipeline.forecast` and `ForecastConfig` are
+that configuration. Changes from 1.0.0: the chosen recipe is the default, scaled residuals are capped at the
+99th percentile of their pool, and published quantiles below the median are read at recalibrated path levels.
+
 ## Modules
 
 | Module | Responsibility |
@@ -16,7 +21,7 @@ functions. Data contracts are in `backend/src/almanac/engine/types.py`.
 | `metrics.py` | Point, probabilistic and business metrics |
 | `backtest.py` | Rolling-origin splits and the backtest runner |
 | `models/` | `base.py` (protocol), `baselines.py`, `statistical.py`, `gbm.py`, `ensemble.py` |
-| `calibration.py` | Scaled-residual sample paths and conformal quantiles |
+| `calibration.py` | Scaled-residual sample paths, residual cap, out-of-sample coverage and quantile-level recalibration |
 | `inventory.py` | Order quantities from sample paths, for backorder and lost-sales settings; policy replay |
 | `pipeline.py` | The production recipe: `forecast(panel, config) -> ForecastOutput` |
 
@@ -82,7 +87,9 @@ average 1 over weeks 1..52, floored at `floor`; week 53 borrows week 52 when uno
 `deseasonalize(panel, factors)` divides `y` by its week's factor; `seasonal_multipliers(last_period,
 horizon, factors)` gives the factors of the forecast weeks, to multiply point forecasts, quantiles or
 sample paths of a deseasonalized forecast. Not part of `forecast()` itself; on VN2 it is applied around
-it (research/results/vn2/SUMMARY.md).
+it (research/results/vn2/SUMMARY.md). On the VN1 development folds it made the recipe worse (paired RMSSE
+seasonal minus plain +0.015 [+0.010, +0.020], research/results/vn1/seasonality.json), so the frozen
+production configuration does not use it.
 
 ### classify
 
@@ -138,12 +145,39 @@ class Forecaster(Protocol):
 Uncertainty is added the same way to every point model, from that model's own backtest errors:
 
 1. For each backtest origin `o` and series `i`, the scaled error vector
-   `e = (y[o+1..o+H] - yhat[o+1..o+H]) / s_i(o)` keeps the joint behaviour across horizons. `s_i(o)` is the
-   series' level at the origin (research chooses the exact scale).
-2. Vectors are pooled by demand class (with a pooled fallback when a class has too few).
-3. Sample paths for a production forecast: `max(0, yhat + s_i * e)` for `n_sample_paths` vectors drawn with
-   replacement from the series' pool.
-4. Per-step quantiles and lead-time sums are read from the paths.
+   `e = (y[o+1..o+H] - yhat[o+1..o+H]) / s_i(o)` keeps the joint behaviour across horizons. `s_i(o)` is
+   `level_scale`: the mean demand of the last 13 weeks to the origin, at least 0.1 unit.
+2. Vectors are pooled by demand class (with a pooled fallback when a class has fewer than 50).
+3. Residual cap (`ForecastConfig.residual_cap_quantile`, default 0.99): every scaled error is clipped to
+   `[-c, c]`, where `c` is the 99th percentile of the absolute errors of all vectors in the pool (all classes
+   and steps). This deliberately deviates from the plain scale rule. A series whose scale was tiny at its
+   origin (it had not sold lately) can produce an error of hundreds or thousands of scales. Reused for a
+   normal series, such a vector gave SKUs whose mean cover demand exceeded their 95th percentile (product bug
+   ML-1). The cap fixes this: at phase 1 of the VN1 study the largest ratio of a SKU's mean 13-week path sum
+   to its point-forecast sum falls from 581 to 225, and the count of SKUs whose mean exceeds their 95th
+   percentile from 1 to 0. Interval coverage moves by at most 0.7 points, and SQL of sums is reliably better
+   (research/results/calibration/SUMMARY.md).
+4. Sample paths for a production forecast: `max(0, yhat + s_i * e)` for `n_sample_paths` vectors drawn with
+   replacement from the series' pool. Lead-time sums, and so every inventory decision, are read from these
+   paths. Paths are never recalibrated.
+5. Published per-step quantiles come from the paths read at recalibrated levels (`QuantileMap`):
+   - `holdout_pits` takes each backtest origin `t` that has an earlier origin and builds the
+     `holdout_forecasts` paths at `t` (strict pools, below). It records each actual's `F(y-)` and `F(y)`
+     under those paths.
+   - `fit_quantile_map(pits, before=T)` keeps only rows whose scored weeks all precede `T`
+     (`t + k weeks <= T`). It estimates the hit-rate curve `H(l) = mean pit_hits(F(y-), F(y), l)` on a grid
+     of 1,001 path levels. `H` is non-decreasing. Single weeks and multi-week sums get separate curves.
+   - A class gets its own curve if it has at least `recalibration_min_rows` (500) rows. Otherwise it uses the
+     pooled curve; with fewer than 500 pooled rows the map is the identity.
+   - A nominal level `tau` is read at `H^-1(tau)`, the path level whose out-of-sample hit rate was `tau`.
+   - Only nominal levels below `recalibrate_below` (0.5) are mapped, and never above it: q0.05, q0.1 and
+     q0.25 by default. The median and upper quantiles are read at their nominal level. Below and above the
+     cut the map is monotone, so quantiles stay ordered.
+   - Why the cap at 0.5: the paths' lower tail is badly under-covered (q0.05 hit 14.5% of the time), while
+     the upper quantiles are within a point of nominal. Mapping every level also lowered the median and moved
+     the upper quantiles with the season of the last backtest targets. In the production configuration that
+     made SQL reliably worse (research/results/calibration/SUMMARY.md, "Frozen configuration").
+   - The report records the mapped levels per class and aggregation.
 
 Calibration must be validated out of sample: residual pools from earlier origins, coverage measured on a
 later origin, for single steps and for multi-week sums. A target over the first `k` weeks after the test
@@ -151,7 +185,9 @@ origin `t` only draws from the first `k` steps of vectors whose origin `o` satis
 pooled actual falls in the scored weeks; targets without such an origin are not scored (with origins 4
 weeks apart, weeks 13 and the 13-week sum are not). Coverage uses the randomized PIT (`pit_hits`), so ties
 at a quantile (zero demand at a zero quantile) count in proportion; the closed (`y <= q`) and open
-(`y < q`) conventions are reported next to it.
+(`y < q`) conventions are reported next to it. With recalibration, the pipeline's coverage check at the last
+backtest origin uses a map estimated only from rows whose weeks end by that origin. A quantile read at level
+`l` counts `pit_hits(F(y-), F(y), l)`.
 
 ### inventory
 
@@ -172,14 +208,26 @@ at a quantile (zero demand at a zero quantile) count in proportion; the closed (
 
 ### pipeline
 
-`forecast(panel, config, *, progress=None) -> ForecastOutput`
+`forecast(panel, config, *, progress=None, recipe=PRODUCTION_RECIPE, scale=level_scale) -> ForecastOutput`
+
+`PRODUCTION_RECIPE` (research/results/vn1/recipe.json):
+- IMAPA for smooth, intermittent and lumpy demand;
+- the equal-weight mean of LightGBM and AutoTheta for erratic demand;
+- naive for series too short to classify.
+
+The registry's `lightgbm` uses the Tweedie objective with price features and no calendar features.
+`INTERIM_RECIPE`, the 1.0.0 default, is kept for comparison.
 
 1. Validate the panel (schema, regular weeks, non-negative values).
 2. Classify series at the last week.
 3. Backtest the production recipe and the baselines on `config.backtest_windows` origins.
 4. Fit on all data and predict `config.horizon` weeks.
-5. Build sample paths from the backtest residuals; derive quantiles.
-6. Return forecasts, paths, the series report and a JSON report.
+5. Build sample paths from the capped backtest residuals. Derive per-step quantiles at the recalibrated
+   levels (`config.recalibrate`, per class when `config.recalibration_by_class`). Check coverage out of
+   sample at the last backtest origin.
+6. Return forecasts, paths, the series report and a JSON report. Under `calibration` the report also holds
+   `residual_cap_quantile`, `residual_cap` and `recalibration` (mapped levels per aggregation and class, rows
+   per curve, `mapped_below`).
 
 `progress(stage, fraction)` is called between stages; it may raise to cancel the run.
 
