@@ -1,0 +1,718 @@
+{
+  "environment_before": {
+    "timestamp": "2026-12-07T05:50:19+00:00",
+    "platform": "macOS-26.7.1-arm64-arm-64bit",
+    "machine": "arm64",
+    "cpu": "Apple M5",
+    "cpu_count": 10,
+    "ram_gb": 16.0,
+    "python": "3.12.13",
+    "node": "v24.22.2",
+    "packages": {
+      "fastapi": "0.165.2",
+      "uvicorn": "0.55.0",
+      "starlette": "1.10.0",
+      "pydantic": "2.14.4",
+      "sqlalchemy": "2.1.10",
+      "psycopg": "3.3.9",
+      "httpx": "0.29.0",
+      "numpy": "2.4.6",
+      "pandas": "2.3.3"
+    },
+    "git_commit": "659add5",
+    "git_dirty_files": 13,
+    "niceness": 15,
+    "load_average": [
+      5.27,
+      5.56,
+      5.78
+    ]
+  },
+  "seed_reused": true,
+  "seed": {
+    "uploads": [
+      {
+        "kind": "catalog",
+        "bytes": 8513,
+        "rows": 150,
+        "layout": null
+      },
+      {
+        "kind": "sales",
+        "bytes": 7621981,
+        "rows": 202645,
+        "layout": "order_lines"
+      }
+    ],
+    "upload_catalog_seconds": 0.54,
+    "upload_sales_seconds": 1.55,
+    "forecast": {
+      "wall_seconds_from_request": 13.2,
+      "server_seconds_started_to_finished": 12.5,
+      "n_series": 150,
+      "data_end": "2011-11-28",
+      "horizon_weeks": 13,
+      "stage_timings_seconds": {
+        "fit": 2.754,
+        "report": 0.103,
+        "backtest": 8.95,
+        "classify": 0.005,
+        "validate": 0.005,
+        "calibrate": 0.404
+      },
+      "forecast_threads": 1
+    }
+  },
+  "dataset": {
+    "skus": 150,
+    "demand_daily": 61585,
+    "forecast_runs": 1,
+    "forecast_values": 1950,
+    "recommendations": 150,
+    "run_series": 150
+  },
+  "postgres": "16.2",
+  "first_requests_after_start": {
+    "overview": {
+      "ms": 111.1,
+      "status": 200
+    },
+    "recommendations": {
+      "ms": 22.0,
+      "status": 200
+    },
+    "skus": {
+      "ms": 19.1,
+      "status": 200
+    },
+    "sku_detail": {
+      "ms": 12.9,
+      "status": 200
+    },
+    "runs": {
+      "ms": 7.5,
+      "status": 200
+    },
+    "monitoring": {
+      "ms": 7.0,
+      "status": 200
+    }
+  },
+  "method": {
+    "client": "httpx.AsyncClient in one asyncio process on the same host",
+    "auth": "read API keys (Bearer), round-robin over 20 keys",
+    "requests_per_level": 300,
+    "warmup_per_level": 30,
+    "levels": [
+      1,
+      5,
+      20
+    ],
+    "api": "almanac.cli.serve_api, uvicorn 2 workers, pool size 10 each",
+    "worker": "1 process, idle during the load test"
+  },
+  "latency": [
+    {
+      "endpoint": "overview",
+      "path": "overview",
+      "concurrency": 1,
+      "requests": 300,
+      "warmup": 30,
+      "p50_ms": 33.1,
+      "p95_ms": 37.8,
+      "p99_ms": 41.2,
+      "max_ms": 67.0,
+      "mean_ms": 32.2,
+      "throughput_rps": 31.0,
+      "errors": 0,
+      "rate_limited": 0,
+      "statuses": {
+        "200": 300
+      },
+      "response_bytes": 6745,
+      "wall_seconds": 9.67
+    },
+    {
+      "endpoint": "recommendations",
+      "path": "recommendations?filter=all&page=1&page_size=50",
+      "concurrency": 1,
+      "requests": 300,
+      "warmup": 30,
+      "p50_ms": 15.5,
+      "p95_ms": 17.9,
+      "p99_ms": 22.0,
+      "max_ms": 49.0,
+      "mean_ms": 15.6,
+      "throughput_rps": 64.0,
+      "errors": 0,
+      "rate_limited": 0,
+      "statuses": {
+        "200": 300
+      },
+      "response_bytes": 35507,
+      "wall_seconds": 4.69
+    },
+    {
+      "endpoint": "skus",
+      "path": "skus?page=1&page_size=50",
+      "concurrency": 1,
+      "requests": 300,
+      "warmup": 30,
+      "p50_ms": 14.3,
+      "p95_ms": 21.7,
+      "p99_ms": 30.3,
+      "max_ms": 37.4,
+      "mean_ms": 15.1,
+      "throughput_rps": 66.2,
+      "errors": 0,
+      "rate_limited": 0,
+      "statuses": {
+        "200": 300
+      },
+      "response_bytes": 13093,
+      "wall_seconds": 4.53
+    },
+    {
+      "endpoint": "sku_detail",
+      "path": "skus/22197",
+      "concurrency": 1,
+      "requests": 300,
+      "warmup": 30,
+      "p50_ms": 7.1,
+      "p95_ms": 11.0,
+      "p99_ms": 15.3,
+      "max_ms": 22.6,
+      "mean_ms": 7.6,
+      "throughput_rps": 130.7,
+      "errors": 0,
+      "rate_limited": 0,
+      "statuses": {
+        "200": 300
+      },
+      "response_bytes": 9138,
+      "wall_seconds": 2.3
+    },
+    {
+      "endpoint": "runs",
+      "path": "runs",
+      "concurrency": 1,
+      "requests": 300,
+      "warmup": 30,
+      "p50_ms": 5.9,
+      "p95_ms": 8.6,
+      "p99_ms": 11.9,
+      "max_ms": 19.8,
+      "mean_ms": 5.9,
+      "throughput_rps": 169.2,
+      "errors": 0,
+      "rate_limited": 0,
+      "statuses": {
+        "200": 300
+      },
+      "response_bytes": 909,
+      "wall_seconds": 1.77
+    },
+    {
+      "endpoint": "monitoring",
+      "path": "monitoring",
+      "concurrency": 1,
+      "requests": 300,
+      "warmup": 30,
+      "p50_ms": 4.9,
+      "p95_ms": 8.9,
+      "p99_ms": 11.8,
+      "max_ms": 17.3,
+      "mean_ms": 5.6,
+      "throughput_rps": 178.6,
+      "errors": 0,
+      "rate_limited": 0,
+      "statuses": {
+        "200": 300
+      },
+      "response_bytes": 107,
+      "wall_seconds": 1.68
+    },
+    {
+      "endpoint": "overview",
+      "path": "overview",
+      "concurrency": 5,
+      "requests": 300,
+      "warmup": 30,
+      "p50_ms": 41.6,
+      "p95_ms": 54.7,
+      "p99_ms": 83.4,
+      "max_ms": 88.5,
+      "mean_ms": 43.5,
+      "throughput_rps": 113.9,
+      "errors": 0,
+      "rate_limited": 0,
+      "statuses": {
+        "200": 300
+      },
+      "response_bytes": 6745,
+      "wall_seconds": 2.63
+    },
+    {
+      "endpoint": "recommendations",
+      "path": "recommendations?filter=all&page=1&page_size=50",
+      "concurrency": 5,
+      "requests": 300,
+      "warmup": 30,
+      "p50_ms": 28.2,
+      "p95_ms": 48.6,
+      "p99_ms": 72.4,
+      "max_ms": 75.8,
+      "mean_ms": 30.5,
+      "throughput_rps": 163.0,
+      "errors": 0,
+      "rate_limited": 0,
+      "statuses": {
+        "200": 300
+      },
+      "response_bytes": 35507,
+      "wall_seconds": 1.84
+    },
+    {
+      "endpoint": "skus",
+      "path": "skus?page=1&page_size=50",
+      "concurrency": 5,
+      "requests": 300,
+      "warmup": 30,
+      "p50_ms": 25.9,
+      "p95_ms": 46.8,
+      "p99_ms": 94.2,
+      "max_ms": 102.5,
+      "mean_ms": 28.9,
+      "throughput_rps": 171.9,
+      "errors": 0,
+      "rate_limited": 0,
+      "statuses": {
+        "200": 300
+      },
+      "response_bytes": 13093,
+      "wall_seconds": 1.74
+    },
+    {
+      "endpoint": "sku_detail",
+      "path": "skus/22197",
+      "concurrency": 5,
+      "requests": 300,
+      "warmup": 30,
+      "p50_ms": 15.1,
+      "p95_ms": 22.5,
+      "p99_ms": 25.0,
+      "max_ms": 26.2,
+      "mean_ms": 14.9,
+      "throughput_rps": 334.0,
+      "errors": 0,
+      "rate_limited": 0,
+      "statuses": {
+        "200": 300
+      },
+      "response_bytes": 9138,
+      "wall_seconds": 0.9
+    },
+    {
+      "endpoint": "runs",
+      "path": "runs",
+      "concurrency": 5,
+      "requests": 300,
+      "warmup": 30,
+      "p50_ms": 6.4,
+      "p95_ms": 9.0,
+      "p99_ms": 11.5,
+      "max_ms": 12.5,
+      "mean_ms": 6.7,
+      "throughput_rps": 746.7,
+      "errors": 0,
+      "rate_limited": 0,
+      "statuses": {
+        "200": 300
+      },
+      "response_bytes": 909,
+      "wall_seconds": 0.4
+    },
+    {
+      "endpoint": "monitoring",
+      "path": "monitoring",
+      "concurrency": 5,
+      "requests": 300,
+      "warmup": 30,
+      "p50_ms": 7.3,
+      "p95_ms": 8.4,
+      "p99_ms": 9.0,
+      "max_ms": 9.7,
+      "mean_ms": 7.3,
+      "throughput_rps": 681.3,
+      "errors": 0,
+      "rate_limited": 0,
+      "statuses": {
+        "200": 300
+      },
+      "response_bytes": 107,
+      "wall_seconds": 0.44
+    },
+    {
+      "endpoint": "overview",
+      "path": "overview",
+      "concurrency": 20,
+      "requests": 300,
+      "warmup": 30,
+      "p50_ms": 92.2,
+      "p95_ms": 163.6,
+      "p99_ms": 196.0,
+      "max_ms": 200.9,
+      "mean_ms": 95.8,
+      "throughput_rps": 205.2,
+      "errors": 0,
+      "rate_limited": 0,
+      "statuses": {
+        "200": 300
+      },
+      "response_bytes": 6745,
+      "wall_seconds": 1.46
+    },
+    {
+      "endpoint": "recommendations",
+      "path": "recommendations?filter=all&page=1&page_size=50",
+      "concurrency": 20,
+      "requests": 300,
+      "warmup": 30,
+      "p50_ms": 57.5,
+      "p95_ms": 102.7,
+      "p99_ms": 197.5,
+      "max_ms": 245.6,
+      "mean_ms": 62.6,
+      "throughput_rps": 312.1,
+      "errors": 0,
+      "rate_limited": 0,
+      "statuses": {
+        "200": 300
+      },
+      "response_bytes": 35507,
+      "wall_seconds": 0.96
+    },
+    {
+      "endpoint": "skus",
+      "path": "skus?page=1&page_size=50",
+      "concurrency": 20,
+      "requests": 300,
+      "warmup": 30,
+      "p50_ms": 37.1,
+      "p95_ms": 170.9,
+      "p99_ms": 336.6,
+      "max_ms": 404.3,
+      "mean_ms": 56.9,
+      "throughput_rps": 344.6,
+      "errors": 0,
+      "rate_limited": 0,
+      "statuses": {
+        "200": 300
+      },
+      "response_bytes": 13093,
+      "wall_seconds": 0.87
+    },
+    {
+      "endpoint": "sku_detail",
+      "path": "skus/22197",
+      "concurrency": 20,
+      "requests": 300,
+      "warmup": 30,
+      "p50_ms": 46.8,
+      "p95_ms": 248.4,
+      "p99_ms": 350.1,
+      "max_ms": 744.6,
+      "mean_ms": 82.8,
+      "throughput_rps": 235.9,
+      "errors": 0,
+      "rate_limited": 0,
+      "statuses": {
+        "200": 300
+      },
+      "response_bytes": 9138,
+      "wall_seconds": 1.27
+    },
+    {
+      "endpoint": "runs",
+      "path": "runs",
+      "concurrency": 20,
+      "requests": 300,
+      "warmup": 30,
+      "p50_ms": 42.7,
+      "p95_ms": 255.0,
+      "p99_ms": 392.9,
+      "max_ms": 590.9,
+      "mean_ms": 74.9,
+      "throughput_rps": 262.4,
+      "errors": 0,
+      "rate_limited": 0,
+      "statuses": {
+        "200": 300
+      },
+      "response_bytes": 909,
+      "wall_seconds": 1.14
+    },
+    {
+      "endpoint": "monitoring",
+      "path": "monitoring",
+      "concurrency": 20,
+      "requests": 300,
+      "warmup": 30,
+      "p50_ms": 38.3,
+      "p95_ms": 195.0,
+      "p99_ms": 351.7,
+      "max_ms": 529.1,
+      "mean_ms": 66.1,
+      "throughput_rps": 296.7,
+      "errors": 0,
+      "rate_limited": 0,
+      "statuses": {
+        "200": 300
+      },
+      "response_bytes": 107,
+      "wall_seconds": 1.01
+    }
+  ],
+  "profile": {
+    "repeats": 15,
+    "endpoints": {
+      "overview": {
+        "median_total_ms": 22.76,
+        "median_sql_ms": 19.81,
+        "statements": 9,
+        "slowest_statement_ms": 15.52,
+        "slowest_statement": "SELECT date_trunc('week', day)::date AS period, sum(quantity)::float8 AS y, bool_or(stockout) AS stockout FROM demand_daily WHERE org_id = %(org)s AND day >= %(since)s AND (CAST(%(sku)s AS uuid) IS NULL OR sku_id = CAST(%(sku)s AS uuid)) GROUP BY 1 ORDER BY 1"
+      },
+      "recommendations": {
+        "median_total_ms": 2.21,
+        "median_sql_ms": 0.95,
+        "statements": 3,
+        "slowest_statement_ms": 0.51,
+        "slowest_statement": "SELECT recommendations.run_id, recommendations.sku_id, recommendations.org_id, recommendations.order_qty, recommendations.target_quantile, recommendations.inventory_position, recommendations.projected_on_hand_at_arrival, recommendations.cover_demand_mean, recommendations.cover_demand_target, recommendations.stockout_probability, recommendations.stockout_probability_without_order, recommendations.stockout_probability_before_arrival, recommendations.expected_fill_rate, recommendations.lead_time_weeks, recommendations.review_period_weeks, recommendations.order_value, recommendations.details, skus"
+      },
+      "skus": {
+        "median_total_ms": 4.1,
+        "median_sql_ms": 3.05,
+        "statements": 4,
+        "slowest_statement_ms": 2.56,
+        "slowest_statement": "SELECT skus.code, skus.name, skus.on_hand, skus.on_order, skus.lead_time_weeks, skus.unit_cost, run_series.demand_class, recommendations.order_qty, recommendations.stockout_probability, recommendations.stockout_probability_without_order, anon_1.mean FROM skus LEFT OUTER JOIN (SELECT demand_daily.sku_id AS sku_id, sum(demand_daily.quantity) / CAST(%(sum_1)s AS DOUBLE PRECISION) AS mean FROM demand_daily WHERE demand_daily.org_id = %(org_id_1)s::UUID AND demand_daily.day > %(day_1)s::DATE GROUP BY demand_daily.sku_id) AS anon_1 ON anon_1.sku_id = skus.id LEFT OUTER JOIN run_series ON run_series."
+      },
+      "sku_detail": {
+        "median_total_ms": 1.71,
+        "median_sql_ms": 0.81,
+        "statements": 7,
+        "slowest_statement_ms": 0.28,
+        "slowest_statement": "SELECT date_trunc('week', day)::date AS period, sum(quantity)::float8 AS y, bool_or(stockout) AS stockout FROM demand_daily WHERE org_id = %(org)s AND day >= %(since)s AND (CAST(%(sku)s AS uuid) IS NULL OR sku_id = CAST(%(sku)s AS uuid)) GROUP BY 1 ORDER BY 1"
+      },
+      "runs": {
+        "median_total_ms": 0.5,
+        "median_sql_ms": 0.21,
+        "statements": 2,
+        "slowest_statement_ms": 0.15,
+        "slowest_statement": "SELECT forecast_runs.id, forecast_runs.org_id, forecast_runs.status, forecast_runs.progress, forecast_runs.stage, forecast_runs.config, forecast_runs.engine_version, forecast_runs.data_fingerprint, forecast_runs.data_end, forecast_runs.n_series, forecast_runs.snapshot_key, forecast_runs.report, forecast_runs.error, forecast_runs.is_active, forecast_runs.cancel_requested, forecast_runs.requested_by, forecast_runs.api_key_id, forecast_runs.created_at, forecast_runs.started_at, forecast_runs.finished_at FROM forecast_runs WHERE forecast_runs.org_id = %(org_id_1)s::UUID ORDER BY forecast_runs.crea"
+      },
+      "monitoring": {
+        "median_total_ms": 1.18,
+        "median_sql_ms": 0.79,
+        "statements": 3,
+        "slowest_statement_ms": 0.5,
+        "slowest_statement": "WITH actual AS ( SELECT sku_id, date_trunc('week', day)::date AS period, sum(quantity)::float8 AS y FROM demand_daily WHERE org_id = %(org)s AND day > %(origin_end)s GROUP BY 1, 2 ) SELECT f.sku_id, s.code, f.period, f.mean, f.quantiles, COALESCE(a.y, 0) AS y FROM forecast_values f JOIN skus s ON s.id = f.sku_id LEFT JOIN actual a ON a.sku_id = f.sku_id AND a.period = f.period WHERE f.run_id = %(run)s AND f.period + 6 <= %(coverage_end)s ORDER BY f.period, s.code"
+      }
+    },
+    "slowest_endpoint": "overview",
+    "detail": {
+      "overview": {
+        "statements_ms": [
+          [
+            0.2,
+            "SELECT forecast_runs.id, forecast_runs.org_id, forecast_runs.status, forecast_runs.progress, forecast_runs.stage, forecast_runs.config, forecast_runs.engine_ver"
+          ],
+          [
+            0.11,
+            "SELECT uploads.id, uploads.org_id, uploads.kind, uploads.filename, uploads.content_sha256, uploads.size_bytes, uploads.storage_key, uploads.status, uploads.layo"
+          ],
+          [
+            0.13,
+            "SELECT max(uploads.date_to) AS max_1 FROM uploads WHERE uploads.org_id = %(org_id_1)s::UUID AND uploads.kind = %(kind_1)s::VARCHAR AND uploads.status = %(status"
+          ],
+          [
+            15.52,
+            "SELECT date_trunc('week', day)::date AS period, sum(quantity)::float8 AS y, bool_or(stockout) AS stockout FROM demand_daily WHERE org_id = %(org)s AND day >= %("
+          ],
+          [
+            0.26,
+            "SELECT count(*) AS count_1 FROM skus WHERE skus.org_id = %(org_id_1)s::UUID AND skus.is_active"
+          ],
+          [
+            0.35,
+            "SELECT count(*) FILTER (WHERE recommendations.order_qty > %(order_qty_1)s::INTEGER) AS anon_1, count(*) FILTER (WHERE recommendations.stockout_probability_befor"
+          ],
+          [
+            1.16,
+            "SELECT forecast_values.period, sum(forecast_values.mean) AS sum_1 FROM forecast_values WHERE forecast_values.run_id = %(run_id_1)s::UUID GROUP BY forecast_value"
+          ],
+          [
+            0.61,
+            "SELECT count(*) AS count_1 FROM (SELECT recommendations.run_id AS run_id, recommendations.sku_id AS sku_id, recommendations.org_id AS org_id, recommendations.or"
+          ],
+          [
+            1.48,
+            "SELECT recommendations.run_id, recommendations.sku_id, recommendations.org_id, recommendations.order_qty, recommendations.target_quantile, recommendations.inven"
+          ]
+        ],
+        "explain_analyze_buffers": {
+          "statement": "SELECT date_trunc('week', day)::date AS period, sum(quantity)::float8 AS y, bool_or(stockout) AS stockout FROM demand_daily WHERE org_id = %(org)s AND day >= %(since)s AND (CAST(%(sku)s AS uuid) IS NULL OR sku_id = CAST(%(sku)s AS uuid)) GROUP BY 1 ORDER BY 1",
+          "plan": [
+            "Sort  (cost=2187.42..2188.93 rows=604 width=13) (actual time=10.712..10.713 rows=52 loops=1)",
+            "  Sort Key: ((date_trunc('week'::text, (day)::timestamp with time zone))::date)",
+            "  Sort Method: quicksort  Memory: 27kB",
+            "  Buffers: shared hit=753",
+            "  ->  HashAggregate  (cost=2145.93..2159.52 rows=604 width=13) (actual time=10.697..10.706 rows=52 loops=1)",
+            "        Group Key: (date_trunc('week'::text, (day)::timestamp with time zone))::date",
+            "        Batches: 1  Memory Usage: 73kB",
+            "        Buffers: shared hit=753",
+            "        ->  Result  (cost=0.01..1911.36 rows=31276 width=10) (actual time=0.010..8.786 rows=31260 loops=1)",
+            "              One-Time Filter: ((NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid = 'ef3a84c1-b3bd-4415-9852-050ece3063ff'::uuid)",
+            "              Buffers: shared hit=753",
+            "              ->  Seq Scan on demand_daily  (cost=0.01..1676.79 rows=31276 width=10) (actual time=0.007..2.072 rows=31260 loops=1)",
+            "                    Filter: ((day >= '2010-12-10'::date) AND (org_id = 'ef3a84c1-b3bd-4415-9852-050ece3063ff'::uuid))",
+            "                    Rows Removed by Filter: 30325",
+            "                    Buffers: shared hit=753",
+            "Planning Time: 0.030 ms",
+            "Execution Time: 10.725 ms"
+          ],
+          "Planning Time": 0.03,
+          "Execution Time": 10.725
+        },
+        "cprofile_cumulative_top": [
+          "         101884 function calls (100279 primitive calls) in 0.208 seconds",
+          "   Ordered by: cumulative time",
+          "   List reduced from 402 to 16 due to restriction <16>",
+          "   ncalls  tottime  percall  cumtime  percall filename:lineno(function)",
+          "       15    0.001    0.000    0.208    0.014 src/almanac/services/insights.py:346(overview)",
+          "      135    0.000    0.000    0.187    0.001 sqlalchemy/orm/session.py:2283(_execute_internal)",
+          "      135    0.000    0.000    0.180    0.001 sqlalchemy/engine/base.py:1450(execute)",
+          "      135    0.000    0.000    0.180    0.001 sqlalchemy/sql/elements.py:525(_execute_on_connection)",
+          "      135    0.000    0.000    0.180    0.001 sqlalchemy/engine/base.py:1664(_execute_clauseelement)",
+          "      135    0.000    0.000    0.175    0.001 sqlalchemy/engine/base.py:1813(_execute_context)",
+          "      135    0.001    0.000    0.173    0.001 sqlalchemy/engine/base.py:1872(_exec_single_context)",
+          "      135    0.000    0.000    0.168    0.001 sqlalchemy/engine/default.py:1191(do_execute)",
+          "      135    0.000    0.000    0.168    0.001 psycopg/cursor.py:100(execute)",
+          "      135    0.163    0.001    0.168    0.001 psycopg/connection.py:479(wait)",
+          "       60    0.000    0.000    0.165    0.003 sqlalchemy/orm/session.py:2488(execute)",
+          "       15    0.001    0.000    0.146    0.010 src/almanac/services/insights.py:55(_weekly_demand)",
+          "      120    0.000    0.000    0.039    0.000 sqlalchemy/orm/context.py:357(orm_execute_statement)",
+          "       75    0.000    0.000    0.023    0.000 sqlalchemy/orm/session.py:2599(scalar)",
+          "       15    0.000    0.000    0.022    0.001 src/almanac/services/insights.py:263(recommendations)",
+          "       15    0.000    0.000    0.008    0.001 src/almanac/services/runs.py:114(active)"
+        ]
+      },
+      "recommendations": {
+        "statements_ms": [
+          [
+            0.19,
+            "SELECT forecast_runs.id, forecast_runs.org_id, forecast_runs.status, forecast_runs.progress, forecast_runs.stage, forecast_runs.config, forecast_runs.engine_ver"
+          ],
+          [
+            0.26,
+            "SELECT count(*) AS count_1 FROM (SELECT recommendations.run_id AS run_id, recommendations.sku_id AS sku_id, recommendations.org_id AS org_id, recommendations.or"
+          ],
+          [
+            0.51,
+            "SELECT recommendations.run_id, recommendations.sku_id, recommendations.org_id, recommendations.order_qty, recommendations.target_quantile, recommendations.inven"
+          ]
+        ],
+        "explain_analyze_buffers": {
+          "statement": "SELECT recommendations.run_id, recommendations.sku_id, recommendations.org_id, recommendations.order_qty, recommendations.target_quantile, recommendations.inventory_position, recommendations.projected_on_hand_at_arrival, recommendations.cover_demand_mean, recommendations.cover_demand_target, recommendations.stockout_probability, recommendations.stockout_probability_without_order, recommendations.stockout_probability_before_arrival, recommendations.expected_fill_rate, recommendations.lead_time_weeks, recommendations.review_period_weeks, recommendations.order_value, recommendations.details, skus.id, skus.org_id AS org_id_1, skus.code, skus.name, skus.unit_cost, skus.lead_time_weeks AS lead_time_weeks_1, skus.review_period_weeks AS review_period_weeks_1, skus.service_level, skus.on_hand, skus.on_order, skus.on_order_eta, skus.moq, skus.pack_size, skus.is_active, skus.created_at, skus.updated_at, run_series.run_id AS run_id_1, run_series.sku_id AS sku_id_1, run_series.org_id AS org_id_2, run_series.demand_class, run_series.history_weeks, run_series.model, run_series.fallback, run_series.metrics FROM recommendations JOIN skus ON skus.id = recommendations.sku_id LEFT OUTER JOIN run_series ON run_series.run_id = recommendations.run_id AND run_series.sku_id = recommendations.sku_id WHERE recommendations.run_id = %(run_id_2)s::UUID ORDER BY recommendations.stockout_probability_without_order DESC, recommendations.stockout_probability_before_arrival DESC, recommendations.order_qty DESC, skus.code LIMIT %(param_1)s::INTEGER OFFSET %(param_2)s::INTEGER",
+          "plan": [
+            "Limit  (cost=35.42..35.54 rows=50 width=1044) (actual time=0.212..0.215 rows=50 loops=1)",
+            "  Buffers: shared hit=15",
+            "  ->  Sort  (cost=35.42..35.79 rows=150 width=1044) (actual time=0.211..0.213 rows=50 loops=1)",
+            "        Sort Key: recommendations.stockout_probability_without_order DESC, recommendations.stockout_probability_before_arrival DESC, recommendations.order_qty DESC, skus.code",
+            "        Sort Method: top-N heapsort  Memory: 108kB",
+            "        Buffers: shared hit=15",
+            "        ->  Hash Left Join  (cost=18.88..30.43 rows=150 width=1044) (actual time=0.078..0.152 rows=150 loops=1)",
+            "              Hash Cond: (recommendations.sku_id = run_series.sku_id)",
+            "              Buffers: shared hit=15",
+            "              ->  Hash Join  (cost=8.25..19.40 rows=150 width=435) (actual time=0.040..0.098 rows=150 loops=1)",
+            "                    Hash Cond: (recommendations.sku_id = skus.id)",
+            "                    Buffers: shared hit=10",
+            "                    ->  Seq Scan on recommendations  (cost=0.00..10.75 rows=150 width=312) (actual time=0.003..0.043 rows=150 loops=1)",
+            "                          Filter: ((run_id = 'eb0382f0-df35-46dd-961c-6a8fd8888aba'::uuid) AND (org_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid))",
+            "                          Buffers: shared hit=7",
+            "                    ->  Hash  (cost=6.38..6.38 rows=150 width=123) (actual time=0.034..0.034 rows=150 loops=1)",
+            "                          Buckets: 1024  Batches: 1  Memory Usage: 31kB",
+            "                          Buffers: shared hit=3",
+            "                          ->  Seq Scan on skus  (cost=0.00..6.38 rows=150 width=123) (actual time=0.002..0.029 rows=150 loops=1)",
+            "                                Filter: (org_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)",
+            "                                Buffers: shared hit=3",
+            "              ->  Hash  (cost=8.75..8.75 rows=150 width=609) (actual time=0.036..0.037 rows=150 loops=1)",
+            "                    Buckets: 1024  Batches: 1  Memory Usage: 42kB",
+            "                    Buffers: shared hit=5",
+            "                    ->  Seq Scan on run_series  (cost=0.00..8.75 rows=150 width=609) (actual time=0.002..0.031 rows=150 loops=1)",
+            "                          Filter: ((run_id = 'eb0382f0-df35-46dd-961c-6a8fd8888aba'::uuid) AND (org_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid))",
+            "                          Buffers: shared hit=5",
+            "Planning:",
+            "  Buffers: shared hit=4",
+            "Planning Time: 0.139 ms",
+            "Execution Time: 0.232 ms"
+          ],
+          "Planning Time": 0.139,
+          "Execution Time": 0.232
+        },
+        "cprofile_cumulative_top": [
+          "         138391 function calls (137701 primitive calls) in 0.047 seconds",
+          "   Ordered by: cumulative time",
+          "   List reduced from 332 to 16 due to restriction <16>",
+          "   ncalls  tottime  percall  cumtime  percall filename:lineno(function)",
+          "       15    0.001    0.000    0.047    0.003 benchmarks/api_latency.py:565(<lambda>)",
+          "       15    0.000    0.000    0.044    0.003 src/almanac/services/insights.py:263(recommendations)",
+          "       45    0.000    0.000    0.022    0.000 sqlalchemy/orm/session.py:2283(_execute_internal)",
+          "       45    0.000    0.000    0.019    0.000 sqlalchemy/orm/context.py:357(orm_execute_statement)",
+          "       90    0.000    0.000    0.018    0.000 sqlalchemy/orm/loading.py:216(chunks)",
+          "       45    0.000    0.000    0.018    0.000 sqlalchemy/engine/base.py:1450(execute)",
+          "       45    0.000    0.000    0.018    0.000 sqlalchemy/sql/elements.py:525(_execute_on_connection)",
+          "       45    0.000    0.000    0.018    0.000 sqlalchemy/engine/base.py:1664(_execute_clauseelement)",
+          "       45    0.000    0.000    0.016    0.000 sqlalchemy/engine/base.py:1813(_execute_context)",
+          "       15    0.000    0.000    0.016    0.001 sqlalchemy/engine/result.py:970(all)",
+          "       15    0.000    0.000    0.016    0.001 sqlalchemy/engine/result.py:1895(_fetchall_impl)",
+          "       45    0.000    0.000    0.015    0.000 sqlalchemy/engine/base.py:1872(_exec_single_context)",
+          "       45    0.000    0.000    0.013    0.000 sqlalchemy/engine/default.py:1191(do_execute)",
+          "       45    0.000    0.000    0.013    0.000 psycopg/cursor.py:100(execute)",
+          "       45    0.011    0.000    0.013    0.000 psycopg/connection.py:479(wait)",
+          "       30    0.000    0.000    0.012    0.000 sqlalchemy/orm/session.py:2599(scalar)"
+        ]
+      }
+    }
+  },
+  "environment_after": {
+    "timestamp": "2026-12-07T05:51:07+00:00",
+    "platform": "macOS-26.7.1-arm64-arm-64bit",
+    "machine": "arm64",
+    "cpu": "Apple M5",
+    "cpu_count": 10,
+    "ram_gb": 16.0,
+    "python": "3.12.13",
+    "node": "v24.22.2",
+    "packages": {
+      "fastapi": "0.165.2",
+      "uvicorn": "0.55.0",
+      "starlette": "1.10.0",
+      "pydantic": "2.14.4",
+      "sqlalchemy": "2.1.10",
+      "psycopg": "3.3.9",
+      "httpx": "0.29.0",
+      "numpy": "2.4.6",
+      "pandas": "2.3.3"
+    },
+    "git_commit": "659add5",
+    "git_dirty_files": 18,
+    "niceness": 15,
+    "load_average": [
+      6.04,
+      5.75,
+      5.83
+    ]
+  },
+  "benchmark_wall_seconds": 47.5
+}

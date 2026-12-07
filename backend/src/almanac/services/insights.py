@@ -55,11 +55,16 @@ def _run_for(db: Session, access: OrgAccess, run_id: uuid.UUID | None) -> Foreca
 def _weekly_demand(
     db: Session, org_id: uuid.UUID, sku_id: uuid.UUID | None, since: date
 ) -> list[dict[str, Any]]:
-    """Weekly totals (weeks start on Monday) from daily demand, for one SKU or all SKUs."""
+    """Weekly totals (weeks start on Monday) from daily demand, for one SKU or all SKUs.
+
+    Weeks are bucketed with ``date_trunc('week', day::timestamp)``: a ``timestamp`` without time zone
+    gives the same Monday as the implicit ``timestamptz`` cast but skips a time-zone conversion per row,
+    which was about a third of this query's time on the demo dataset (the overview's slowest statement).
+    """
     rows = db.execute(
         text(
             """
-            SELECT date_trunc('week', day)::date AS period, sum(quantity)::float8 AS y,
+            SELECT date_trunc('week', day::timestamp)::date AS period, sum(quantity)::float8 AS y,
                    bool_or(stockout) AS stockout
             FROM demand_daily
             WHERE org_id = :org AND day >= :since
@@ -275,6 +280,25 @@ def recommendations(
     run = _run_for(db, access, run_id)
     if run is None:
         return Page([], 0, page, page_size), None
+    page_ = _recommendation_page(
+        db, run, only_reorder=only_reorder, search=search, sort=sort, page=page, page_size=page_size
+    )
+    return page_, run
+
+
+def _recommendation_page(
+    db: Session,
+    run: ForecastRun,
+    *,
+    only_reorder: bool,
+    search: str | None,
+    sort: str,
+    page: int,
+    page_size: int,
+    count_total: bool = True,
+) -> Page:
+    """One page of a run's recommendations. Without ``count_total`` the total is not queried and is
+    reported as the number of rows returned (for callers that show only the first rows)."""
     query = (
         select(Recommendation, Sku, RunSeries)
         .join(Sku, Sku.id == Recommendation.sku_id)
@@ -302,9 +326,12 @@ def recommendations(
     order = orders.get(sort)
     if order is None:
         raise InvalidInput("Sort by urgency, value or code.", details={"field": "sort"})
-    total = int(db.scalar(select(func.count()).select_from(query.subquery())) or 0)
     rows = db.execute(query.order_by(*order).offset((page - 1) * page_size).limit(page_size)).all()
-    return Page([_recommendation_dict(r, s, rs) for r, s, rs in rows], total, page, page_size), run
+    items = [_recommendation_dict(r, s, rs) for r, s, rs in rows]
+    total = (
+        int(db.scalar(select(func.count()).select_from(query.subquery())) or 0) if count_total else len(items)
+    )
+    return Page(items, total, page, page_size)
 
 
 def recommendation_rows(db: Session, access: OrgAccess, run_id: uuid.UUID | None) -> list[dict[str, Any]]:
@@ -410,8 +437,9 @@ def overview(db: Session, access: OrgAccess) -> dict[str, Any]:
             .order_by(ForecastValue.period)
         ).all()
     ]
-    top, _ = recommendations(
-        db, access, run_id=run.id, only_reorder=True, search=None, sort=URGENCY_SORT, page=1, page_size=5
+    # Only the first rows are shown, so the total (a count over the joined rows) is not queried.
+    top = _recommendation_page(
+        db, run, only_reorder=True, search=None, sort=URGENCY_SORT, page=1, page_size=5, count_total=False
     )
     result["top_recommendations"] = top.items
     return result
@@ -460,7 +488,7 @@ def monitoring(db: Session, access: OrgAccess) -> dict[str, Any]:
         text(
             """
             WITH actual AS (
-                SELECT sku_id, date_trunc('week', day)::date AS period, sum(quantity)::float8 AS y
+                SELECT sku_id, date_trunc('week', day::timestamp)::date AS period, sum(quantity)::float8 AS y
                 FROM demand_daily WHERE org_id = :org AND day > :origin_end GROUP BY 1, 2
             )
             SELECT f.sku_id, s.code, f.period, f.mean, f.quantiles, COALESCE(a.y, 0) AS y
