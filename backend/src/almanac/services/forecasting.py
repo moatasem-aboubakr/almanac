@@ -336,10 +336,19 @@ class _Results:
 
 
 def _start(run_id: uuid.UUID, org_id: uuid.UUID) -> dict[str, Any] | None:
-    """Mark the run as running and return its configuration; None if it no longer needs to run."""
+    """Mark the run as running and return its configuration; None if it no longer needs to run.
+
+    The row is locked first, so a cancellation either commits before (the run is then not started) or
+    waits and sees the run running (and sets ``cancel_requested``); it is never overwritten. A run found
+    ``running`` is a job redelivered after a worker died; it restarts unless cancelled meanwhile.
+    """
     with session_scope(DbContext(org_id=org_id)) as db:
-        run = db.get(ForecastRun, run_id)
-        if run is None or run.status in ("succeeded", "failed", "cancelled"):
+        run = db.get(ForecastRun, run_id, with_for_update=True)
+        if run is None or run.status not in ("queued", "running"):
+            return None
+        if run.cancel_requested:
+            run.status = run.stage = "cancelled"
+            run.finished_at = datetime.now(UTC)
             return None
         run.status, run.stage, run.progress = "running", "loading data", 0.0
         run.started_at = datetime.now(UTC)

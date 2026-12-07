@@ -27,6 +27,11 @@ class Limit:
 LOGIN_PER_ACCOUNT = Limit("login-account", 10, timedelta(minutes=15))
 LOGIN_PER_IP = Limit("login-ip", 50, timedelta(minutes=15))
 MFA_PER_SESSION = Limit("mfa-session", 5, timedelta(minutes=15))
+# Every check of a second factor (sign-in and signed-in step-up) counts against the user, whichever session
+# it comes from, so opening new sessions does not buy more guesses.
+MFA_PER_USER = Limit("mfa-user", 10, timedelta(minutes=15))
+# Email verification asks for the account's password; cap guesses per link.
+VERIFY_PER_TOKEN = Limit("verify-token", 5, timedelta(minutes=15))
 SIGNUP_PER_IP = Limit("signup-ip", 10, timedelta(hours=1))
 EMAIL_PER_ADDRESS = Limit("email-address", 5, timedelta(hours=1))
 EMAIL_PER_IP = Limit("email-ip", 20, timedelta(hours=1))

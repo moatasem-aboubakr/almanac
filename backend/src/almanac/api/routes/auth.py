@@ -45,8 +45,9 @@ class LoginIn(BaseModel):
     password: PasswordStr
 
 
-class TokenIn(BaseModel):
+class VerifyEmailIn(BaseModel):
     token: Annotated[str, Field(min_length=16, max_length=128)]
+    password: PasswordStr
 
 
 class ResetIn(BaseModel):
@@ -177,9 +178,10 @@ def register(body: RegisterIn, request: Request, db: DbDep) -> Accepted:
 
 
 @router.post("/auth/verify-email")
-def verify_email(body: TokenIn, request: Request, db: DbDep) -> Accepted:
+def verify_email(body: VerifyEmailIn, request: Request, db: DbDep) -> Accepted:
     ratelimit.hit(db, ratelimit.EMAIL_PER_IP, client_ip(request) or "unknown")
-    accounts.verify_email(db, body.token, actor=_actor(request))
+    ratelimit.hit(db, ratelimit.VERIFY_PER_TOKEN, crypto.token_hash(body.token).hex())
+    accounts.verify_email(db, body.token, password=body.password, actor=_actor(request))
     db.commit()
     return Accepted(status="verified")
 
@@ -226,6 +228,7 @@ def login_mfa(
     assert principal.session is not None
     assert principal.user is not None
     ratelimit.hit(db, ratelimit.MFA_PER_SESSION, str(principal.session.id))
+    ratelimit.hit(db, ratelimit.MFA_PER_USER, str(principal.user.id))
     try:
         issued = accounts.complete_mfa(
             db,
@@ -355,6 +358,7 @@ def mfa_enable(
     body: CodeIn, request: Request, db: DbDep, settings: SettingsDep, principal: UserDep
 ) -> RecoveryCodesOut:
     assert principal.user is not None
+    ratelimit.hit(db, ratelimit.MFA_PER_USER, str(principal.user.id))
     codes = accounts.enable_totp(
         db, settings, principal.user, body.code.strip(), actor=_actor(request, principal)
     )
@@ -367,6 +371,7 @@ def mfa_disable(
     body: DisableMfaIn, request: Request, db: DbDep, settings: SettingsDep, principal: UserDep
 ) -> Accepted:
     assert principal.user is not None
+    ratelimit.hit(db, ratelimit.MFA_PER_USER, str(principal.user.id))
     accounts.disable_totp(
         db,
         settings,
@@ -384,6 +389,7 @@ def mfa_recovery_codes(
     body: CodeIn, request: Request, db: DbDep, settings: SettingsDep, principal: UserDep
 ) -> RecoveryCodesOut:
     assert principal.user is not None
+    ratelimit.hit(db, ratelimit.MFA_PER_USER, str(principal.user.id))
     codes = accounts.regenerate_recovery_codes(
         db, settings, principal.user, code=body.code.strip(), actor=_actor(request, principal)
     )

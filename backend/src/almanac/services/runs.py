@@ -16,7 +16,7 @@ from almanac.engine.types import DEFAULT_QUANTILES
 from almanac.errors import Conflict, InvalidInput, NotFound
 from almanac.jobs import queue
 from almanac.services import audit
-from almanac.services.access import OrgAccess, Permission, check_limit, month_start
+from almanac.services.access import OrgAccess, Permission, check_limit, lock_org, month_start
 
 BACKTEST_WINDOWS = 4
 BACKTEST_STEP = 4
@@ -39,6 +39,7 @@ def start(
         )
     if not db.scalar(select(exists().where(DemandDaily.org_id == org.id))):
         raise InvalidInput("Upload sales history before starting a forecast.")
+    lock_org(db, org.id)
     busy = db.scalar(
         select(func.count())
         .select_from(ForecastRun)

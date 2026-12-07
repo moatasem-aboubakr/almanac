@@ -21,6 +21,7 @@ import codecs
 import csv
 import io
 import re
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
@@ -36,14 +37,23 @@ from almanac.engine.types import SERIES
 
 MAX_ROWS = 2_000_000
 MAX_COLUMNS = 64
+MAX_HEADER_CHARS = 16 * 1024
 MAX_FIELD_CHARS = 1_000
 MAX_SKU_CHARS = 64
 MAX_NAME_CHARS = 200
 MAX_EXAMPLES = 5
+MAX_SHOWN_CHARS = 40
+MAX_NAMES_SHOWN = 10
+# Upper bounds that keep every stored value inside its database column: quantities are numeric(14, 3)
+# (below 1e11), unit costs numeric(14, 4) (below 1e10) and revenue numeric(16, 2) (below 1e14). Order
+# multiples are bounded well below the quantity limit so recommended orders stay storable.
 MAX_QUANTITY = 1e9
 MAX_DAILY_QUANTITY = 1e11
 MAX_MONEY = 1e12
+MAX_DAILY_REVENUE = 1e14
+MAX_UNIT_COST = 1e9
 MAX_STOCK = 1e10
+MAX_ORDER_MULTIPLE = 1e7
 SNIFF_CHARS = 64 * 1024
 _ARROW_BLOCK_BYTES = 8 * 1024 * 1024
 DELIMITERS = (",", ";", "\t")
@@ -56,6 +66,9 @@ WEEKLY_TOTALS: Layout = "weekly_totals"
 
 _UTF16_BOMS = (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+# Control, invisible formatting (bidi overrides, zero-width), surrogate, private-use and unassigned
+# characters and line or paragraph separators: they can make two codes look identical or reverse text.
+HIDDEN_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"})
 _CUSTOMER_HINTS = ("customer", "client", "buyer", "email", "phone", "shopper")
 _NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)"
 _TRUE = frozenset({"true", "yes", "y", "t", "1"})
@@ -168,9 +181,30 @@ def _row_number(label: Any) -> int:
     return int(label) + 2
 
 
-def _show(value: object) -> str:
+def _clip(value: object) -> str:
+    """A value from the file shortened for a message: reports are stored and served, so their size must
+    not depend on the file."""
     text = str(value)
-    return f"'{text[:40]}…'" if len(text) > 40 else f"'{text}'"
+    return f"{text[:MAX_SHOWN_CHARS]}…" if len(text) > MAX_SHOWN_CHARS else text
+
+
+def _show(value: object) -> str:
+    return f"'{_clip(value)}'"
+
+
+def has_hidden_characters(text: str) -> bool:
+    """Whether ``text`` holds a character of :data:`HIDDEN_CATEGORIES`."""
+    if text.isascii():
+        return _CONTROL.search(text) is not None
+    return any(unicodedata.category(char) in HIDDEN_CATEGORIES for char in text)
+
+
+def _hidden(values: pd.Series) -> pd.Series:
+    codes, uniques = pd.factorize(values)
+    flags = np.fromiter(
+        (has_hidden_characters(str(value)) for value in uniques), dtype=bool, count=len(uniques)
+    )
+    return pd.Series(flags[codes], index=values.index)
 
 
 # --- text and table -------------------------------------------------------------------------------
@@ -296,7 +330,7 @@ def _map_columns(header: list[str], fields: tuple[FieldSpec, ...], issues: Issue
         hits = [position for position, key in enumerate(keys) if key in accepted]
         recognised.update(hits)
         if len(hits) > 1:
-            names = ", ".join(f"'{header[position]}'" for position in hits)
+            names = _names([header[position] for position in hits])
             issues.add(
                 "error",
                 "ambiguous_columns",
@@ -326,8 +360,9 @@ def _map_columns(header: list[str], fields: tuple[FieldSpec, ...], issues: Issue
 
 
 def _names(names: list[str]) -> str:
-    shown = ", ".join(f"'{name[:40]}'" for name in names[:10])
-    return shown + (f" and {len(names) - 10} more" if len(names) > 10 else "")
+    shown = ", ".join(_show(name) for name in names[:MAX_NAMES_SHOWN])
+    more = len(names) - MAX_NAMES_SHOWN
+    return shown + (f" and {more} more" if more > 0 else "")
 
 
 def load_table(data: bytes, fields: tuple[FieldSpec, ...], issues: Issues) -> Table | None:
@@ -345,7 +380,7 @@ def load_table(data: bytes, fields: tuple[FieldSpec, ...], issues: Issues) -> Ta
     frame = _read_columns(data, delimiter, header, mapping, issues)
     if frame is None:
         return None
-    headers = {name: header[position].strip() for name, position in mapping.items()}
+    headers = {name: _clip(header[position].strip()) for name, position in mapping.items()}
     frame = _check_rows(frame, headers, issues)
     if frame is None:
         return None
@@ -353,10 +388,20 @@ def load_table(data: bytes, fields: tuple[FieldSpec, ...], issues: Issues) -> Ta
 
 
 def _read_header(text: str, delimiter: str, issues: Issues) -> list[str] | None:
+    # Only the start of the file is read, and the header must end within it.
+    start = io.StringIO(text[: MAX_HEADER_CHARS + 1])
     try:
-        header = next(csv.reader(io.StringIO(text), delimiter=delimiter))
+        header = next(csv.reader(start, delimiter=delimiter))
     except (StopIteration, csv.Error):
         issues.add("error", "no_header", "The file has no header row.")
+        return None
+    if start.tell() > MAX_HEADER_CHARS:
+        issues.add(
+            "error",
+            "header_too_long",
+            f"The header row is longer than {MAX_HEADER_CHARS:,} characters. Check that the first row holds "
+            "the column names.",
+        )
         return None
     if len(header) > MAX_COLUMNS:
         issues.add(
@@ -483,7 +528,7 @@ def report_missing(raw: pd.Series, issues: Issues, header: str) -> None:
 
 
 def parse_codes(raw: pd.Series, issues: Issues, header: str) -> pd.Series:
-    """SKU codes, trimmed. Overlong codes and codes with control characters are reported."""
+    """SKU codes, trimmed. Overlong codes and codes with control or invisible characters are reported."""
     codes = raw.str.strip()
     issues.add_rows(
         "error",
@@ -495,8 +540,8 @@ def parse_codes(raw: pd.Series, issues: Issues, header: str) -> pd.Series:
     issues.add_rows(
         "error",
         "invalid_sku",
-        f"Some values in '{header}' contain control characters.",
-        codes.str.contains(_CONTROL),
+        f"Some values in '{header}' contain control or invisible formatting characters.",
+        _hidden(codes),
         lambda label: _show(codes[label].encode("unicode_escape").decode("ascii")),
     )
     return codes
@@ -796,13 +841,22 @@ def parse_sales(data: bytes) -> SalesResult:
         )
     if daily.empty:
         issues.add("error", "no_demand", "No rows with positive demand remain after cleaning.")
-    too_big = daily["quantity"] >= MAX_DAILY_QUANTITY
+    too_big = daily["quantity"].round(3) >= MAX_DAILY_QUANTITY
     if too_big.any():
         issues.add(
             "error",
             "out_of_range",
             f"Some daily totals are {MAX_DAILY_QUANTITY:,.0f} units or more, which cannot be stored.",
             count=int(too_big.sum()),
+        )
+    too_much = daily["revenue"].abs().round(2) >= MAX_DAILY_REVENUE
+    if too_much.any():
+        issues.add(
+            "error",
+            "out_of_range",
+            f"Some daily revenue totals are {MAX_DAILY_REVENUE:,.0f} or more, which cannot be stored. "
+            "Check the quantities and prices.",
+            count=int(too_much.sum()),
         )
     if issues.has_errors():
         return _failed_sales(issues, rows_read=table.rows_read, layout=layout)
@@ -1059,18 +1113,18 @@ def parse_catalog(data: bytes) -> CatalogResult:
         issues.add_rows(
             "error",
             "invalid_name",
-            f"Some values in '{headers['name']}' contain control characters.",
-            names.str.contains(_CONTROL),
+            f"Some values in '{headers['name']}' contain control or invisible formatting characters.",
+            _hidden(names),
             lambda label: _show(names[label].encode("unicode_escape").decode("ascii")),
         )
         records["name"] = names.mask(names.eq(""))
-    number("unit_cost", low=0, high=MAX_MONEY)
+    number("unit_cost", low=0, high=MAX_UNIT_COST)
     number("lead_time_weeks", low=0, high=52, integer=True)
     number("review_period_weeks", low=1, high=12, integer=True)
     number("on_hand", low=0, high=MAX_STOCK)
     number("on_order", low=0, high=MAX_STOCK)
-    number("moq", low=0, high=MAX_STOCK)
-    number("pack_size", low=0, high=MAX_STOCK, low_inclusive=False)
+    number("moq", low=0, high=MAX_ORDER_MULTIPLE)
+    number("pack_size", low=0, high=MAX_ORDER_MULTIPLE, low_inclusive=False)
     if table.has("lead_time_weeks") and table.has("lead_time_days"):
         issues.add(
             "error",

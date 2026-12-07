@@ -57,11 +57,14 @@ function Setup({ onEnabled }: { onEnabled: (codes: string[]) => void }) {
   const [setup, setSetup] = useState<MfaSetup | null>(null);
   const [code, setCode] = useState("");
   const { formRef, errors, check, fromServer } = useFieldErrors();
-  const begin = useMutation({ mutationFn: account.mfaSetup, onSuccess: setSetup });
+  // The TOTP seed and the recovery codes stay in the mutation cache no longer than they are shown
+  // (gcTime 0 drops a mutation as soon as its component unmounts).
+  const begin = useMutation({ mutationFn: account.mfaSetup, onSuccess: setSetup, gcTime: 0 });
   const enable = useMutation({
     mutationFn: () => account.mfaEnable(code.replace(/\s/g, "")),
     onSuccess: ({ recovery_codes }) => onEnabled(recovery_codes),
     onError: fromServer,
+    gcTime: 0,
   });
 
   if (!setup) {
@@ -138,6 +141,7 @@ function Manage({ user, onCodes }: { user: SessionUser; onCodes: (codes: string[
   const { formRef: offForm, errors: offErrors, check: offCheck } = useFieldErrors();
 
   const regenerate = useMutation({
+    gcTime: 0,
     mutationFn: () => account.regenerateRecoveryCodes(regenCode.replace(/\s/g, "")),
     onSuccess: ({ recovery_codes }) => {
       setRegenCode("");

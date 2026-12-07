@@ -37,18 +37,20 @@ _CSP = (
 )
 
 
+_INTERNAL_ERROR = ("internal_error", "Something went wrong on our side.")
+
+
+def _error_response(
+    status: int, code: str, message: str, request_id: str, details: dict[str, object] | None = None
+) -> JSONResponse:
+    body = {"error": {"code": code, "message": message, "details": details or {}, "request_id": request_id}}
+    return JSONResponse(body, status_code=status)
+
+
 def _error(
     status: int, code: str, message: str, request: Request, details: dict[str, object] | None = None
 ) -> JSONResponse:
-    body = {
-        "error": {
-            "code": code,
-            "message": message,
-            "details": details or {},
-            "request_id": request.state.request_id,
-        }
-    }
-    return JSONResponse(body, status_code=status)
+    return _error_response(status, code, message, request.state.request_id, details)
 
 
 def _field_message(message: str) -> str:
@@ -81,9 +83,12 @@ class RequestContextMiddleware:
         structlog.contextvars.bind_contextvars(request_id=request_id)
         started = time.perf_counter()
         status_holder = {"status": 500}
+        response_started = False
 
         async def send_wrapper(message: Message) -> None:
+            nonlocal response_started
             if message["type"] == "http.response.start":
+                response_started = True
                 status_holder["status"] = message["status"]
                 headers = list(message.get("headers", []))
                 headers += [
@@ -102,6 +107,13 @@ class RequestContextMiddleware:
 
         try:
             await self.app(scope, receive, send_wrapper)
+        except Exception:
+            # The application's Exception handler runs in ServerErrorMiddleware, outside this middleware, so
+            # its 500 would go out without the headers above. Send the 500 from here instead; the exception
+            # is re-raised so that handler still logs it and the server and test clients still see it.
+            if not response_started:
+                await _error_response(500, *_INTERNAL_ERROR, request_id)(scope, receive, send_wrapper)
+            raise
         finally:
             route = scope.get("route")
             template = getattr(route, "path", "unmatched")
@@ -150,7 +162,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.exception_handler(Exception)
     async def _unhandled(request: Request, exc: Exception) -> JSONResponse:
         log.exception("http.unhandled_error", path=request.url.path)
-        return _error(500, "internal_error", "Something went wrong on our side.", request)
+        return _error(500, *_INTERNAL_ERROR, request)
 
     register_routes(app)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_hosts)

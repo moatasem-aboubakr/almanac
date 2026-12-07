@@ -2,20 +2,31 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 
-import { API_BASE } from "../../api/client";
 import { orgs } from "../../api/endpoints";
 import { keys } from "../../api/queries";
 import { can, useOrg } from "../../app/hooks";
 import { Button } from "../../components/Button";
 import { ConfirmDialog } from "../../components/Dialog";
 import { useDocumentTitle } from "../../components/PageHeader";
+import { useNotify } from "../../components/Toasts";
+import { saveFile } from "../../lib/download";
+import { errorMessage } from "../../lib/errors";
 
 export function DataRightsSettings() {
   useDocumentTitle("Export and deletion");
   const org = useOrg();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const notify = useNotify();
   const [confirming, setConfirming] = useState(false);
+  const exportData = useMutation({
+    mutationFn: () => orgs.exportData(org.slug),
+    onSuccess: (file) => {
+      saveFile(file);
+      notify("Export downloaded.");
+    },
+    onError: (error) => notify(errorMessage(error), "error"),
+  });
   const remove = useMutation({
     mutationFn: (typed: string) => orgs.delete(org.slug, typed),
     onSuccess: async () => {
@@ -38,17 +49,14 @@ export function DataRightsSettings() {
           <div className="panel__body stack">
             <p>
               A ZIP file of CSV files: the organization and its members, the catalogue, daily sales, uploads,
-              forecast runs, the active run’s forecasts and recommendations, and the audit log. The download
-              starts straight away and is recorded in the audit log. Up to 10 exports an hour.
+              forecast runs, the active run’s forecasts and recommendations, and the audit log. Each export is
+              recorded in the audit log. Up to 10 exports an hour for the organization, and 20 an hour for you
+              across all your organizations.
             </p>
             <div className="form-actions">
-              <a
-                className="btn btn--secondary"
-                href={`${API_BASE}/orgs/${encodeURIComponent(org.slug)}/export`}
-                download
-              >
-                Download export (ZIP)
-              </a>
+              <Button variant="secondary" pending={exportData.isPending} onClick={() => exportData.mutate()}>
+                {exportData.isPending ? "Preparing…" : "Download export (ZIP)"}
+              </Button>
             </div>
           </div>
         </section>
@@ -63,8 +71,8 @@ export function DataRightsSettings() {
           <div className="panel__body stack">
             <p>
               Deletes {org.name} with its sales history, catalogue, forecasts, uploaded files, API keys and
-              memberships, for everyone. This cannot be undone; export the data first if you may need it.
-              Cancel a paid subscription in the billing portal as well.
+              memberships, for everyone. This cannot be undone; export the data first if you may need it. A
+              paid subscription is cancelled at the same time.
             </p>
             <div className="form-actions">
               <Button

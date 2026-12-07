@@ -43,6 +43,8 @@ export function ApiKeysSettings() {
   const { formRef, errors, check, fromServer } = useFieldErrors();
 
   const create = useMutation({
+    // The result holds the secret: keep it in the mutation cache no longer than the panel shows it.
+    gcTime: 0,
     mutationFn: () =>
       orgs.createApiKey(org.slug, {
         name: name.trim(),
@@ -57,11 +59,15 @@ export function ApiKeysSettings() {
     },
     onError: fromServer,
   });
+  const dismissSecret = () => {
+    setCreated(null);
+    create.reset();
+  };
   const revoke = useMutation({
     mutationFn: (key: ApiKey) => orgs.revokeApiKey(org.slug, key.id),
     onSuccess: async (_, key) => {
       setRevoking(null);
-      if (created?.id === key.id) setCreated(null);
+      if (created?.id === key.id) dismissSecret();
       await queryClient.invalidateQueries({ queryKey: keys.apiKeys(org.slug) });
       await queryClient.invalidateQueries({ queryKey: keys.org(org.slug) });
       notify(`Key “${key.name}” revoked.`);
@@ -111,7 +117,7 @@ export function ApiKeysSettings() {
               not for a person, and cannot manage members, keys or billing.
             </p>
             <div className="form-actions">
-              <Button onClick={() => setCreated(null)}>I have stored the key</Button>
+              <Button onClick={dismissSecret}>I have stored the key</Button>
             </div>
           </div>
         </section>

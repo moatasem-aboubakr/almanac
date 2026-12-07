@@ -12,7 +12,13 @@ object each event carries rather than from the event type, under these rules:
 * a canceled or expired subscription never comes back, so a stale event cannot revive one;
 * a subscription other than the linked one is adopted only while the organization has no live
   subscription, and ending it never affects the linked one;
-* an event from an older billing period than the one already recorded is ignored.
+* an event from an older billing period than the one already recorded is ignored;
+* an ``unpaid`` or ``paused`` subscription is shown as past due but no longer entitles the organization
+  to the paid plan: its limits fall back to the free plan until a payment makes the subscription active
+  again, which restores the plan from the subscription's price.
+
+Deleting an organization cancels its live subscription through a ``cancel_subscription`` job, so Stripe
+stops charging for an organization that no longer exists.
 
 Webhook payloads must use API version 2025-03-31 or later (billing periods on subscription items and the
 subscription reference under ``invoice.parent``), the version family the installed SDK targets.
@@ -36,6 +42,7 @@ from almanac.config import Settings
 from almanac.db.models import Organization, StripeEvent
 from almanac.db.session import get_context, set_context
 from almanac.errors import AppError, Conflict, InvalidInput, ServiceUnavailable
+from almanac.jobs import queue
 from almanac.services import audit
 from almanac.services.access import PLAN_LIMITS, OrgAccess, Permission, PlanLimits, usage
 from almanac.services.audit import SYSTEM
@@ -47,7 +54,8 @@ PAID_PLANS = ("team", "business")
 LIVE_STATUSES = frozenset({"active", "past_due"})
 
 _ACTIVE = frozenset({"active", "trialing"})
-_PAST_DUE = frozenset({"past_due", "unpaid", "paused"})
+_PAST_DUE = frozenset({"past_due"})
+_UNPAID = frozenset({"unpaid", "paused"})  # past due without the grace of keeping the paid plan
 _ENDED = frozenset({"canceled", "incomplete_expired"})
 _PLAN_RANK = {"free": 0, "team": 1, "business": 2}
 
@@ -149,7 +157,7 @@ def _billing_url(settings: Settings, slug: str, query: str = "") -> str:
     return f"{settings.public_url.rstrip('/')}/orgs/{slug}/billing{query}"
 
 
-def _stripe_unavailable(action: str, exc: stripe.StripeError) -> ServiceUnavailable:
+def _log_stripe_error(action: str, exc: stripe.StripeError) -> None:
     log.error(
         "billing.stripe_error",
         action=action,
@@ -158,6 +166,10 @@ def _stripe_unavailable(action: str, exc: stripe.StripeError) -> ServiceUnavaila
         http_status=exc.http_status,
         request_id=exc.request_id,
     )
+
+
+def _stripe_unavailable(action: str, exc: stripe.StripeError) -> ServiceUnavailable:
+    _log_stripe_error(action, exc)
     return ServiceUnavailable("Stripe could not complete the request. Try again in a minute.")
 
 
@@ -220,6 +232,61 @@ def open_portal(db: Session, access: OrgAccess, settings: Settings) -> str:
         db, access.actor, "billing.portal_opened", org_id=org.id, target_type="organization", target_id=org.id
     )
     return session.url
+
+
+# --- cancellation when an organization is deleted ------------------------------------------------
+
+
+def cancel_subscription_for_deleted_org(db: Session, org: Organization) -> int | None:
+    """Queue the cancellation of the organization's live Stripe subscription, inside the caller's
+    transaction, so it happens exactly when the deletion commits. Call before deleting the organization.
+
+    Returns the job ID, or None when there is nothing to cancel (or the cancellation is already queued).
+    """
+    subscription_id = org.stripe_subscription_id
+    if subscription_id is None or org.billing_status not in LIVE_STATUSES:
+        return None
+    # No org_id on the job: the organization row and its jobs are deleted with it.
+    return queue.enqueue(
+        db,
+        "cancel_subscription",
+        {"subscription_id": subscription_id, "org_id": str(org.id)},
+        max_attempts=8,
+        dedupe_key=f"cancel-subscription:{subscription_id}",
+    )
+
+
+class CancellationFailed(Exception):
+    """Stripe could not be reached or failed transiently; the cancellation should be tried again."""
+
+
+def cancel_subscription(settings: Settings, subscription_id: str) -> bool:
+    """Cancel a subscription at Stripe right away. Returns False when billing is disabled on this server.
+
+    A subscription Stripe does not know or has already canceled counts as cancelled. Transient failures
+    raise :class:`CancellationFailed`.
+    """
+    if settings.stripe_secret_key is None:
+        log.warning("billing.cancel_skipped_billing_disabled", subscription=subscription_id)
+        return False
+    client = _client(settings)
+    try:
+        client.v1.subscriptions.cancel(subscription_id)
+    except stripe.InvalidRequestError as exc:
+        # 4xx: unknown or already canceled. Retrying would get the same answer.
+        log.warning(
+            "billing.cancel_rejected",
+            subscription=subscription_id,
+            stripe_code=exc.code,
+            http_status=exc.http_status,
+            request_id=exc.request_id,
+        )
+        return True
+    except stripe.StripeError as exc:
+        _log_stripe_error("cancel_subscription", exc)
+        raise CancellationFailed(f"Stripe error: {type(exc).__name__}") from exc
+    log.info("billing.subscription_cancelled", subscription=subscription_id)
+    return True
 
 
 # --- webhooks ------------------------------------------------------------------------------------
@@ -375,6 +442,8 @@ def _on_subscription(
         _set_state(db, org, event, plan=plan, status="active", renews_at=period_end)
     elif status in _PAST_DUE:
         _set_state(db, org, event, plan=org.plan, status="past_due", renews_at=period_end)
+    elif status in _UNPAID:
+        _set_state(db, org, event, plan="free", status="past_due", renews_at=period_end)
     elif status in _ENDED:
         _set_state(db, org, event, plan="free", status="canceled", renews_at=None)
     else:  # incomplete: the first payment has not succeeded yet, so nothing is granted

@@ -415,11 +415,32 @@ def test_payment_failure_marks_past_due_and_keeps_the_plan(app: FastAPI, stripe_
     assert _state(owner, slug) == ("team", "past_due", 2_000)
     _deliver(app, _event("invoice.paid", _invoice(org_id)))
     assert _state(owner, slug) == ("team", "active", 2_000)
-    _deliver(app, _event("customer.subscription.updated", _subscription(org_id, status="unpaid")))
-    assert _state(owner, slug) == ("team", "past_due", 2_000)
     # An invoice of a subscription that is not the organization's changes nothing.
+    _deliver(app, _event("invoice.payment_failed", _invoice(org_id)))
     _deliver(app, _event("invoice.paid", _invoice(org_id, sub_id="sub_other")))
     assert _state(owner, slug) == ("team", "past_due", 2_000)
+
+
+@pytest.mark.parametrize("status", ["unpaid", "paused"])
+def test_unpaid_or_paused_subscription_falls_back_to_free_limits(
+    app: FastAPI, stripe_env: None, fake_stripe: FakeStripe, status: str
+) -> None:
+    owner, slug, org_id = _owner_org(app)
+    _deliver(app, _event("checkout.session.completed", _checkout_completed(org_id)))
+    _deliver(app, _event("customer.subscription.created", _subscription(org_id, price=PRICE_BUSINESS)))
+    assert _state(owner, slug) == ("business", "active", 25_000)
+    _deliver(
+        app,
+        _event("customer.subscription.updated", _subscription(org_id, price=PRICE_BUSINESS, status=status)),
+    )
+    # Still shown as overdue and still linked (no second checkout), but without the paid limits.
+    assert _state(owner, slug) == ("free", "past_due", 200)
+    assert owner.get(f"/api/v1/orgs/{slug}/billing").json()["billing_status"] == "past_due"
+    assert owner.post(f"/api/v1/orgs/{slug}/billing/checkout", json={"plan": "team"}).status_code == 409
+    assert owner.post(f"/api/v1/orgs/{slug}/billing/portal").status_code == 200
+    # Paying again makes the subscription active, which restores the plan from its price.
+    _deliver(app, _event("customer.subscription.updated", _subscription(org_id, price=PRICE_BUSINESS)))
+    assert _state(owner, slug) == ("business", "active", 25_000)
 
 
 def test_unknown_price_is_ignored_safely(app: FastAPI, stripe_env: None, admin_engine: Engine) -> None:
@@ -482,3 +503,108 @@ def test_out_of_order_events_follow_the_subscription_state(app: FastAPI, stripe_
         _event("customer.subscription.created", _subscription(org_id, sub_id="sub_3", status="incomplete")),
     )
     assert _state(owner, slug) == ("free", "canceled", 200)
+
+
+# --- organization deletion -----------------------------------------------------------------------
+
+
+@pytest.fixture
+def stripe_cancels(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Replaces only the outbound subscription-cancel call; records the subscription IDs."""
+    cancelled: list[str] = []
+
+    def cancel(
+        service: object, subscription_id: str, params: object = None, options: object = None
+    ) -> object:
+        cancelled.append(subscription_id)
+        return SimpleNamespace(id=subscription_id, status="canceled")
+
+    monkeypatch.setattr(stripe.SubscriptionService, "cancel", cancel)
+    return cancelled
+
+
+def _jobs(admin_engine: Engine, kind: str) -> list[tuple[str, int, dict[str, Any]]]:
+    with admin_engine.connect() as connection:
+        return [
+            (row.status, row.attempts, dict(row.payload))
+            for row in connection.execute(
+                text("SELECT status, attempts, payload FROM jobs WHERE kind = :k ORDER BY id"), {"k": kind}
+            )
+        ]
+
+
+def test_deleting_an_organization_cancels_its_subscription(
+    app: FastAPI, stripe_env: None, stripe_cancels: list[str], admin_engine: Engine
+) -> None:
+    owner, slug, org_id = _owner_org(app)
+    _deliver(app, _event("checkout.session.completed", _checkout_completed(org_id)))
+    _deliver(app, _event("customer.subscription.created", _subscription(org_id)))
+    assert _state(owner, slug)[:2] == ("team", "active")
+    assert owner.post(f"/api/v1/orgs/{slug}/delete", json={"confirm_slug": slug}).status_code == 204
+    run_jobs()
+    assert stripe_cancels == ["sub_1"]
+    assert [
+        (status, payload["subscription_id"])
+        for status, _, payload in _jobs(admin_engine, "cancel_subscription")
+    ] == [("succeeded", "sub_1")]
+    # Stripe's follow-up event finds no organization and is acknowledged.
+    _deliver(app, _event("customer.subscription.deleted", _subscription(org_id, status="canceled")))
+
+
+def test_deleting_an_organization_without_a_live_subscription_cancels_nothing(
+    app: FastAPI, stripe_env: None, stripe_cancels: list[str], admin_engine: Engine
+) -> None:
+    owner, slug, org_id = _owner_org(app)
+    _deliver(app, _event("customer.subscription.created", _subscription(org_id)))
+    _deliver(app, _event("customer.subscription.deleted", _subscription(org_id, status="canceled")))
+    assert owner.post(f"/api/v1/orgs/{slug}/delete", json={"confirm_slug": slug}).status_code == 204
+    run_jobs()
+    assert stripe_cancels == []
+    assert _jobs(admin_engine, "cancel_subscription") == []
+
+
+def test_subscription_cancellation_retries_transient_stripe_errors(
+    app: FastAPI, stripe_env: None, monkeypatch: pytest.MonkeyPatch, admin_engine: Engine
+) -> None:
+    errors: list[stripe.StripeError] = [
+        stripe.APIConnectionError("network down"),
+        stripe.InvalidRequestError("No such subscription: 'sub_1'", param="id", code="resource_missing"),
+    ]
+
+    def cancel(
+        service: object, subscription_id: str, params: object = None, options: object = None
+    ) -> object:
+        raise errors.pop(0)
+
+    monkeypatch.setattr(stripe.SubscriptionService, "cancel", cancel)
+    owner, slug, org_id = _owner_org(app)
+    _deliver(app, _event("customer.subscription.created", _subscription(org_id)))
+    assert owner.post(f"/api/v1/orgs/{slug}/delete", json={"confirm_slug": slug}).status_code == 204
+    run_jobs()
+    assert [status for status, _, _ in _jobs(admin_engine, "cancel_subscription")] == ["queued"]
+    with admin_engine.begin() as connection:
+        connection.execute(text("UPDATE jobs SET run_after = now() WHERE kind = 'cancel_subscription'"))
+    run_jobs()
+    # Stripe no longer knowing the subscription counts as done: no endless retries.
+    assert [(status, attempts) for status, attempts, _ in _jobs(admin_engine, "cancel_subscription")] == [
+        ("succeeded", 2)
+    ]
+    assert errors == []
+
+
+def test_subscription_cancellation_does_nothing_when_billing_is_disabled(
+    app: FastAPI, stripe_cancels: list[str], admin_engine: Engine
+) -> None:
+    owner, slug, _ = _owner_org(app)
+    with admin_engine.begin() as connection:  # a subscription linked while billing was still enabled
+        connection.execute(
+            text(
+                "UPDATE organizations SET plan = 'team', billing_status = 'active',"
+                " stripe_customer_id = 'cus_1', stripe_subscription_id = 'sub_1' WHERE slug = :s"
+            ),
+            {"s": slug},
+        )
+    assert owner.post(f"/api/v1/orgs/{slug}/delete", json={"confirm_slug": slug}).status_code == 204
+    run_jobs()
+    assert stripe_cancels == []
+    assert [status for status, _, _ in _jobs(admin_engine, "cancel_subscription")] == ["succeeded"]

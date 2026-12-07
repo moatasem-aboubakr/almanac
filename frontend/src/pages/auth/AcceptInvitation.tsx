@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { invitations } from "../../api/endpoints";
@@ -10,10 +10,20 @@ import { useDocumentTitle } from "../../components/PageHeader";
 import { capitalize, formatDateTime } from "../../lib/format";
 import { useLinkToken } from "./VerifyEmail";
 
+/** Where sign-in and sign-up return to: this page without the token. */
+const HERE = "/invitations/accept";
+
+/** The invitation being accepted, kept in memory (never in the address bar or history) while the invitee
+ * signs in or creates an account in this tab. */
+const pending: { token: string | null } = { token: null };
+
 export function AcceptInvitation() {
   useDocumentTitle("Join an organization");
-  const token = useLinkToken();
-  const [here] = useState(() => (token ? `/invitations/accept?token=${encodeURIComponent(token)}` : null));
+  const linkToken = useLinkToken();
+  const [token] = useState(() => linkToken ?? pending.token);
+  useEffect(() => {
+    pending.token = token;
+  }, [token]);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const session = useQuery(sessionQuery);
@@ -26,6 +36,7 @@ export function AcceptInvitation() {
   const accept = useMutation({
     mutationFn: () => invitations.accept(token ?? ""),
     onSuccess: async ({ slug }) => {
+      pending.token = null;
       await queryClient.invalidateQueries({ queryKey: keys.session });
       void navigate(`/o/${encodeURIComponent(slug)}`, { replace: true });
     },
@@ -58,7 +69,7 @@ export function AcceptInvitation() {
 
   const invite = preview.data;
   const user = session.data?.user;
-  const next = here ? encodeURIComponent(here) : "";
+  const next = encodeURIComponent(HERE);
 
   return (
     <div className="stack">

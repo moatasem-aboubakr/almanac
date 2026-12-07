@@ -45,8 +45,12 @@ const org = (slug: string) => `/orgs/${encodeURIComponent(slug)}`;
 export const auth = {
   register: (body: RegisterRequest) =>
     request<Accepted>("/auth/register", { method: "POST", body, handlesAuthErrors: true }),
-  verifyEmail: (token: string) =>
-    request<Accepted>("/auth/verify-email", { method: "POST", body: { token }, handlesAuthErrors: true }),
+  verifyEmail: (token: string, password: string) =>
+    request<Accepted>("/auth/verify-email", {
+      method: "POST",
+      body: { token, password },
+      handlesAuthErrors: true,
+    }),
   resendVerification: (email: string) =>
     request<Accepted>("/auth/resend-verification", {
       method: "POST",
@@ -97,7 +101,7 @@ export const orgs = {
     request<Organization>(org(slug), { method: "PATCH", body }),
   delete: (slug: string, confirm_slug: string) =>
     request<undefined>(`${org(slug)}/delete`, { method: "POST", body: { confirm_slug } }),
-  exportData: (slug: string) => download(`${org(slug)}/export`, `${slug}-export.zip`),
+  exportData: (slug: string) => download(`${org(slug)}/export`, `${slug}-export.zip`, undefined, "POST"),
 
   members: (slug: string) => request<Member[]>(`${org(slug)}/members`),
   changeRole: (slug: string, userId: string, role: Role) =>

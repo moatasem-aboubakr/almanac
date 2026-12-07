@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from almanac.db.models import ApiKey, ForecastRun, Invitation, Membership, Organization, Sku, User
@@ -127,6 +127,19 @@ def resolve(
         org, role = row
     set_context(db, get_context(db).with_org(org.id))
     return OrgAccess(org=org, role=role, user=user, api_key=api_key, ip_address=ip_address)
+
+
+_LOCK_ORG = text("SELECT pg_advisory_xact_lock(hashtextextended('almanac.org:' || :org_id, 0))")
+
+
+def lock_org(db: Session, org_id: uuid.UUID) -> None:
+    """Serialize count-then-write checks for one organization until the caller's transaction ends.
+
+    Takes a transaction-scoped advisory lock keyed on a stable 64-bit hash of the organization's ID. Call
+    it before counting members, invitations, API keys, runs or owners and writing based on that count,
+    so concurrent requests wait for each other instead of all passing the check on the same count.
+    """
+    db.execute(_LOCK_ORG, {"org_id": str(org_id)})
 
 
 def month_start(now: datetime | None = None) -> datetime:

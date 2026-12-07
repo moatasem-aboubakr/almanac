@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 from fastapi import FastAPI
+from sqlalchemy import Engine
 
 from tests.api.helpers import Browser, create_org, last_email, new_browser, run_jobs, signup, token_from
 
@@ -183,3 +184,45 @@ def test_organization_deletion_requires_owner_and_confirmation(app: FastAPI, adm
     assert owner.post(f"/api/v1/orgs/{slug}/delete", json={"confirm_slug": slug}).status_code == 204
     assert owner.get(f"/api/v1/orgs/{slug}").status_code == 404
     assert admin.get("/api/v1/auth/session").json()["organizations"] == []
+
+
+def test_organization_creation_is_rate_limited_per_user(app: FastAPI) -> None:
+    owner = signup(new_browser(app), "owner@example.com")
+    for i in range(5):
+        create_org(owner, f"Shop {i}")
+    limited = owner.post("/api/v1/orgs", json={"name": "One too many"})
+    assert limited.status_code == 429
+    assert int(limited.headers["Retry-After"]) > 0
+    assert len(owner.get("/api/v1/auth/session").json()["organizations"]) == 5
+    # The limit is per account.
+    create_org(signup(new_browser(app), "other@example.com"), "Other Shop")
+
+
+def test_one_account_owns_at_most_twenty_organizations(app: FastAPI, admin_engine: Engine) -> None:
+    import uuid
+
+    from sqlalchemy import text
+    from sqlalchemy.orm import Session
+
+    from almanac.db.models import Membership, Organization
+
+    owner = signup(new_browser(app), "owner@example.com")
+    user_id = uuid.UUID(owner.get("/api/v1/auth/session").json()["user"]["id"])
+    with Session(admin_engine) as db:
+        for i in range(20):  # created over time, so the hourly limit does not apply
+            org = Organization(id=uuid.uuid4(), name=f"Shop {i}", slug=f"shop-{i}")
+            db.add(org)
+            db.flush()
+            db.add(Membership(org_id=org.id, user_id=user_id, role="owner"))
+        db.commit()
+    refused = owner.post("/api/v1/orgs", json={"name": "Twenty-first"})
+    assert refused.status_code == 409
+    assert "20 organizations" in refused.json()["error"]["message"]
+    with admin_engine.begin() as connection:
+        connection.execute(
+            text(
+                "UPDATE memberships SET role = 'admin'"
+                " WHERE org_id = (SELECT id FROM organizations WHERE slug = 'shop-0')"
+            )
+        )
+    create_org(owner, "Twenty-first")

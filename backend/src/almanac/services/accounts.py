@@ -1,14 +1,15 @@
 """Accounts: registration, email verification, sign-in with optional TOTP, sessions, password changes,
 account deletion.
 
-Sign-in requires a verified email address, and a password reset verifies the address. Together these
-defeat account pre-hijacking: someone who registers another person's address never gets a usable account,
-and the real owner can take it over with a reset.
+Sign-in requires a verified email address. Verifying needs both the emailed link and the account's current
+password, and a password reset (which sets a password the mailbox owner chose) also verifies the address.
+Together these defeat account pre-hijacking: someone who registers another person's address never gets a
+usable account, because the real owner's click on a verification link cannot activate a password they did
+not choose; the verify page sends them to a reset instead, which takes the account over.
 """
 
 from __future__ import annotations
 
-import base64
 import secrets
 import time
 import uuid
@@ -33,13 +34,17 @@ from almanac.errors import (
 )
 from almanac.jobs import queue
 from almanac.security import crypto
-from almanac.services import audit
+from almanac.services import audit, billing
 from almanac.services.audit import Actor
 
 VERIFY_TTL = timedelta(hours=24)
 RESET_TTL = timedelta(minutes=30)
 SESSION_TOUCH_INTERVAL = timedelta(minutes=5)
+MFA_PENDING_TTL = timedelta(minutes=10)
 RECOVERY_CODE_COUNT = 10
+RECOVERY_CODE_LENGTH = 12  # base32 characters: 60 bits
+_RECOVERY_ALPHABET = "abcdefghijklmnopqrstuvwxyz234567"
+_VERIFY_FAILED = "This link is invalid or has expired, or the password is incorrect."
 TOTP_ISSUER = "Almanac"
 _TOTP_AAD = b"almanac:totp:"
 
@@ -80,6 +85,7 @@ def register(db: Session, *, email: str, password: str, display_name: str, actor
         raise InvalidInput(problem, details={"field": "password"})
     existing = _user_by_email(db, email)
     if existing is not None:
+        crypto.hash_password(password)  # the same work as a new account, so timing does not tell them apart
         purpose = "account_exists" if existing.email_verified_at else "verify_email"
         queue.enqueue(db, "auth_email", {"user_id": str(existing.id), "purpose": purpose})
         return
@@ -115,23 +121,37 @@ def issue_email_token(db: Session, user: User, purpose: str) -> str:
     return token
 
 
-def _consume_email_token(db: Session, token: str, purpose: str) -> User:
+def _live_email_token(db: Session, token: str, purpose: str) -> tuple[EmailToken, User] | None:
     row = db.scalar(
         select(EmailToken)
         .where(EmailToken.token_hash == crypto.token_hash(token), EmailToken.purpose == purpose)
         .with_for_update()
     )
     if row is None or row.used_at is not None or row.expires_at <= _now():
-        raise InvalidInput("This link is invalid or has expired.")
-    row.used_at = _now()
+        return None
     user = db.get(User, row.user_id)
-    if user is None:
+    return None if user is None else (row, user)
+
+
+def _consume_email_token(db: Session, token: str, purpose: str) -> User:
+    found = _live_email_token(db, token, purpose)
+    if found is None:
         raise InvalidInput("This link is invalid or has expired.")
+    row, user = found
+    row.used_at = _now()
     return user
 
 
-def verify_email(db: Session, token: str, *, actor: Actor) -> User:
-    user = _consume_email_token(db, token, "verify_email")
+def verify_email(db: Session, token: str, *, password: str, actor: Actor) -> User:
+    """Confirm the address. The link proves access to the mailbox and the password proves that the person
+    holding it chose the account's current password, so a link never activates a password set by someone
+    else who registered the address first. A wrong password and a bad link get the same answer, and a wrong
+    password leaves the link usable."""
+    found = _live_email_token(db, token, "verify_email")
+    if not crypto.verify_password(found[1].password_hash if found else None, password) or found is None:
+        raise InvalidInput(_VERIFY_FAILED)
+    row, user = found
+    row.used_at = _now()
     if user.email_verified_at is None:
         user.email_verified_at = _now()
         audit.record(
@@ -201,7 +221,8 @@ def authenticate_session(db: Session, settings: Settings, token: str) -> tuple[S
         return None
     now = _now()
     idle_deadline = row.last_seen_at + timedelta(minutes=settings.session_idle_minutes)
-    if row.expires_at <= now or idle_deadline <= now:
+    mfa_expired = row.mfa_pending and row.created_at + MFA_PENDING_TTL <= now
+    if row.expires_at <= now or idle_deadline <= now or mfa_expired:
         db.delete(row)
         return None
     user = db.get(User, row.user_id)
@@ -295,14 +316,18 @@ def _totp(settings: Settings, user: User) -> pyotp.TOTP:
     return pyotp.TOTP(secret.decode())
 
 
-def _check_totp(settings: Settings, user: User, code: str) -> bool:
-    """Accept the current, previous or next 30-second code, each at most once (replay protection)."""
-    if not code.isdigit() or len(code) != 6:
+def _check_totp(db: Session, settings: Settings, user: User, code: str) -> bool:
+    """Accept the current, previous or next 30-second code, each at most once (replay protection).
+
+    The user row is locked first, so concurrent requests carrying the same code are serialized and the
+    second one sees the step the first one stored."""
+    if not (code.isascii() and code.isdigit()) or len(code) != 6:
         return False
+    last_step = db.scalar(select(User.totp_last_step).where(User.id == user.id).with_for_update())
     totp = _totp(settings, user)
     current = int(time.time()) // totp.interval
     for step in (current - 1, current, current + 1):
-        if user.totp_last_step is not None and step <= user.totp_last_step:
+        if last_step is not None and step <= last_step:
             continue
         if secrets.compare_digest(totp.generate_otp(step), code):
             user.totp_last_step = step
@@ -310,11 +335,19 @@ def _check_totp(settings: Settings, user: User, code: str) -> bool:
     return False
 
 
-def _use_recovery_code(db: Session, user: User, code: str) -> bool:
+def _recovery_code_hash(settings: Settings, user: User, normalized: str) -> bytes:
+    secret = settings.secret_key.get_secret_value().encode()
+    return crypto.recovery_code_hash(secret, user_id=user.id.bytes, code=normalized)
+
+
+def _use_recovery_code(db: Session, settings: Settings, user: User, code: str) -> bool:
     normalized = code.replace("-", "").replace(" ", "").lower()
     row = db.scalar(
         select(RecoveryCode)
-        .where(RecoveryCode.user_id == user.id, RecoveryCode.code_hash == crypto.token_hash(normalized))
+        .where(
+            RecoveryCode.user_id == user.id,
+            RecoveryCode.code_hash == _recovery_code_hash(settings, user, normalized),
+        )
         .with_for_update()
     )
     if row is None or row.used_at is not None:
@@ -329,7 +362,7 @@ def complete_mfa(
     """Verify the second factor and rotate the session token (the pre-MFA token stops working)."""
     if not row.mfa_pending or user.totp_enabled_at is None:
         raise InvalidInput("This session is not waiting for a second factor.")
-    if not (_check_totp(settings, user, code) or _use_recovery_code(db, user, code)):
+    if not (_check_totp(db, settings, user, code) or _use_recovery_code(db, settings, user, code)):
         audit.record(db, actor, "login.mfa_failed", target_type="session", target_id=row.id)
         raise Unauthenticated("The code is incorrect.")
     token = crypto.new_token()
@@ -358,10 +391,10 @@ def enable_totp(db: Session, settings: Settings, user: User, code: str, *, actor
         raise Conflict("Two-factor authentication is already on.")
     if user.totp_secret is None:
         raise InvalidInput("Start two-factor setup first.")
-    if not _check_totp(settings, user, code):
+    if not _check_totp(db, settings, user, code):
         raise InvalidInput("The code is incorrect. Check the time on your device and try again.")
     user.totp_enabled_at = _now()
-    codes = _replace_recovery_codes(db, user)
+    codes = _replace_recovery_codes(db, settings, user)
     audit.record(db, actor, "mfa.enabled", target_type="user", target_id=user.id)
     return codes
 
@@ -373,7 +406,7 @@ def disable_totp(
         raise Conflict("Two-factor authentication is off.")
     if not crypto.verify_password(user.password_hash, password):
         raise PermissionDenied("The password is incorrect.")
-    if not (_check_totp(settings, user, code) or _use_recovery_code(db, user, code)):
+    if not (_check_totp(db, settings, user, code) or _use_recovery_code(db, settings, user, code)):
         raise PermissionDenied("The code is incorrect.")
     user.totp_enabled_at = None
     user.totp_secret = None
@@ -387,20 +420,20 @@ def regenerate_recovery_codes(
 ) -> list[str]:
     if user.totp_enabled_at is None:
         raise Conflict("Two-factor authentication is off.")
-    if not _check_totp(settings, user, code):
+    if not _check_totp(db, settings, user, code):
         raise PermissionDenied("The code is incorrect.")
-    codes = _replace_recovery_codes(db, user)
+    codes = _replace_recovery_codes(db, settings, user)
     audit.record(db, actor, "mfa.recovery_codes_regenerated", target_type="user", target_id=user.id)
     return codes
 
 
-def _replace_recovery_codes(db: Session, user: User) -> list[str]:
+def _replace_recovery_codes(db: Session, settings: Settings, user: User) -> list[str]:
     db.execute(delete(RecoveryCode).where(RecoveryCode.user_id == user.id))
     codes = []
     for _ in range(RECOVERY_CODE_COUNT):
-        raw = base64.b32encode(secrets.token_bytes(5)).decode().lower()  # 40 bits, 8 characters
-        db.add(RecoveryCode(user_id=user.id, code_hash=crypto.token_hash(raw)))
-        codes.append(f"{raw[:4]}-{raw[4:]}")
+        raw = "".join(secrets.choice(_RECOVERY_ALPHABET) for _ in range(RECOVERY_CODE_LENGTH))
+        db.add(RecoveryCode(user_id=user.id, code_hash=_recovery_code_hash(settings, user, raw)))
+        codes.append(f"{raw[:4]}-{raw[4:8]}-{raw[8:]}")
     return codes
 
 
@@ -434,33 +467,39 @@ def delete_account(db: Session, user: User, *, password: str, actor: Actor) -> l
     if not crypto.verify_password(user.password_hash, password):
         raise PermissionDenied("The password is incorrect.")
     memberships = list(db.scalars(select(Membership).where(Membership.user_id == user.id)))
+    base = get_context(db)
     to_delete: list[uuid.UUID] = []
     for membership in memberships:
         if membership.role != "owner":
             continue
-        members = db.execute(
-            select(Membership.role, func.count())
-            .where(Membership.org_id == membership.org_id)
-            .group_by(Membership.role)
-        ).all()
-        counts = {role: int(count) for role, count in members}
-        if counts.get("owner", 0) > 1:
+        # Other users' memberships are visible only in the organization's context (row-level security);
+        # without it the count would see only this user's own row. Lock them so roles cannot change meanwhile.
+        set_context(db, base.with_org(membership.org_id))
+        roles = list(
+            db.scalars(
+                select(Membership.role).where(Membership.org_id == membership.org_id).with_for_update()
+            )
+        )
+        set_context(db, base)
+        if roles.count("owner") > 1:
             continue
-        if sum(counts.values()) > 1:
+        if len(roles) > 1:
             raise Conflict(
                 "You are the only owner of an organization with other members. "
                 "Make someone else an owner first.",
                 details={"org_id": str(membership.org_id)},
             )
         to_delete.append(membership.org_id)
-    base = get_context(db)
     for org_id in to_delete:
         set_context(db, base.with_org(org_id))
         org = db.get(Organization, org_id)
         if org is not None:
+            billing.cancel_subscription_for_deleted_org(db, org)
+            queue.enqueue(db, "purge_org_files", {"org_id": str(org_id)})
+            details = {"org_id": str(org_id), "slug": org.slug, "name": org.name, "reason": "account_deleted"}
             db.delete(org)
             db.flush()
-            queue.enqueue(db, "purge_org_files", {"org_id": str(org_id)})
+            audit.record(db, Actor(user.id, None, actor.ip_address), "org.deleted", details=details)
     set_context(db, base)
     audit.record(
         db, Actor(None, None, actor.ip_address), "account.deleted", details={"user_id": str(user.id)}

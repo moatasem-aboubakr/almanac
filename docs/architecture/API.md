@@ -27,7 +27,7 @@ contract and the rules that hold across endpoints.
 | Method and path | Purpose |
 |---|---|
 | `POST /auth/register` | `{email, password, display_name}` → 202 always (no account enumeration) |
-| `POST /auth/verify-email` | `{token}` |
+| `POST /auth/verify-email` | `{token, password}` |
 | `POST /auth/resend-verification` | `{email}` → 202 |
 | `POST /auth/login` | `{email, password}` → `{mfa_required, csrf_token}`, sets cookies |
 | `POST /auth/login/mfa` | `{code}` (TOTP or recovery code) → rotates the session |
@@ -37,7 +37,7 @@ contract and the rules that hold across endpoints.
 | `PATCH /account`, `POST /account/password`, `GET /account/sessions`, `DELETE /account/sessions/{id}` | profile, password, sessions |
 | `POST /account/mfa/setup` → `{secret, otpauth_uri}`; `POST /account/mfa/enable` `{code}` → `{recovery_codes}`; `POST /account/mfa/disable` `{password, code}`; `POST /account/mfa/recovery-codes` `{code}` | two-factor |
 | `POST /account/delete` | `{password}` |
-| `POST /orgs` `{name}` → `{slug}`; `GET/PATCH /orgs/{slug}`; `POST /orgs/{slug}/delete` `{confirm_slug}` | organization |
+| `POST /orgs` `{name}` → `{slug}`; `GET/PATCH /orgs/{slug}`; `POST /orgs/{slug}/delete` `{confirm_slug}` | organization; creating one is limited to 5 an hour per user (429) and 20 owned organizations (409); deleting one cancels its Stripe subscription |
 | `GET /orgs/{slug}/members`; `PATCH/DELETE /orgs/{slug}/members/{user_id}` | members |
 | `GET/POST /orgs/{slug}/invitations`; `DELETE .../{id}`; `POST /invitations/preview` `{token}`; `POST /invitations/accept` `{token}` | invitations |
 | `GET/POST /orgs/{slug}/api-keys`; `DELETE .../{id}` | API keys (secret returned once) |
@@ -134,7 +134,7 @@ return is prefixed with a single quote.
 | `POST /orgs/{slug}/billing/checkout` (manage_billing) `{plan}` | `{url}` of a Stripe Checkout session |
 | `POST /orgs/{slug}/billing/portal` (manage_billing) | `{url}` of the Stripe customer portal |
 | `POST /billing/webhook` | Stripe events, verified by signature; idempotent by event ID |
-| `GET /orgs/{slug}/export` (manage_settings) | ZIP of all the organization's data as CSV files |
+| `POST /orgs/{slug}/export` (manage_settings; CSRF header required) | ZIP of all the organization's data as CSV files; 10 an hour per organization and 20 an hour per user (429) |
 
 ## Operations
 

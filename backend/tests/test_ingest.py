@@ -356,3 +356,76 @@ def test_catalog_validation_errors() -> None:
     assert sorted(item["count"] for item in ranges) == [1, 1, 2, 2]
     both = ingest.parse_catalog(b"sku,lead_time_weeks,lead_time_days\nA,1,7\n")
     assert codes(both.issues) == {"ambiguous_columns"}
+
+
+# --- hostile input: report size, database limits, hidden characters ------------------------------
+
+
+def _report_size(issues: list[dict[str, object]], errors: tuple[str, ...]) -> int:
+    return len(repr(issues)) + len(repr(errors))
+
+
+def test_long_headers_are_shortened_and_capped_in_the_report() -> None:
+    long_header = "sku" + "\U0001f600" * 150  # every character but 'sku' is ignored when matching
+    header = ",".join([long_header] * ingest.MAX_COLUMNS)
+    result = ingest.parse_catalog(f"{header}\nA\n".encode())
+    assert not result.ok
+    found = issue(result.issues, "ambiguous_columns")
+    assert "and 54 more" in str(found["message"])
+    assert _report_size(result.issues, result.errors) < 2_000
+    sales = ingest.parse_sales(f"date,{long_header},qty\n2024-01-01,{'S' * 65},1\n".encode())
+    assert _report_size(sales.report["issues"], sales.errors) < 2_000
+
+
+def test_a_huge_header_row_is_rejected_before_parsing_with_a_small_report() -> None:
+    long_header = "sku" + "\U0001f600" * 131_000
+    data = (",".join([long_header] * 4) + "\nA,B,C,D\n").encode()
+    result = ingest.parse_catalog(data)
+    assert codes(result.issues) == {"header_too_long"}
+    assert _report_size(result.issues, result.errors) < 1_000
+    sales = ingest.parse_sales(data)
+    assert codes(sales.report["issues"]) == {"header_too_long"}
+
+
+def test_catalog_numbers_must_fit_the_database_columns() -> None:
+    data = (
+        b"sku,unit_cost,moq,pack_size,on_hand\n"
+        b"A,99999999999,1,1,1\n"
+        b"B,1,10000001,1,1\n"
+        b"C,1,1,9999999999,1\n"
+        b"D,1,1,1,100000000000\n"
+        b"E,1000000000,10000000,10000000,10000000000\n"
+    )
+    result = ingest.parse_catalog(data)
+    assert not result.ok
+    ranges = {
+        str(item["message"]).split("'")[1]: item["count"]
+        for item in result.issues
+        if item["code"] == "out_of_range"
+    }
+    assert ranges == {"unit_cost": 1, "moq": 1, "pack_size": 1, "on_hand": 1}
+
+
+def test_sales_revenue_must_fit_the_database_column() -> None:
+    lines = b"date,sku,quantity,unit_price\n2024-01-01,A,1000000,999999999999\n2024-01-02,A,1,1\n"
+    result = ingest.parse_sales(lines)
+    assert not result.ok
+    assert "revenue" in str(issue(result.report["issues"], "out_of_range")["message"])
+    orders = b"order_id,date,sku,quantity,price\n1,2024-01-01,A,1000000,999999999999\n2,2024-01-02,A,1,1\n"
+    assert not ingest.parse_sales(orders).ok
+    fits = b"date,sku,quantity,unit_price\n2024-01-01,A,1000,999999999\n"
+    assert ingest.parse_sales(fits).ok
+
+
+@pytest.mark.parametrize("hidden", ["\u202e", "\u200b", "\u2060", "\ufeff", "\x85", "\u2028", "\ue000"])
+def test_codes_and_names_with_invisible_or_bidi_characters_are_rejected(hidden: str) -> None:
+    sales = ingest.parse_sales(f"date,sku,qty\n2024-01-01,AB{hidden}C-1,1\n".encode())
+    assert codes(sales.report["issues"]) == {"invalid_sku"}
+    catalog = ingest.parse_catalog(f"sku,name\nA-{hidden}1,Widget\nB,Wid{hidden}get\n".encode())
+    assert codes(catalog.issues) == {"invalid_sku", "invalid_name"}
+
+
+def test_ordinary_unicode_in_codes_and_names_is_kept() -> None:
+    result = ingest.parse_catalog("sku,name\nCAFÉ-1,Crème brûlée 東京 ✓\n".encode())
+    assert result.ok, result.issues
+    assert result.records.loc[0, "code"] == "CAFÉ-1"

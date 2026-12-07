@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import threading
 import uuid
 from datetime import date, timedelta
 
@@ -12,6 +13,9 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy import Engine, text
 
+from almanac.db.models import User
+from almanac.db.session import DbContext, get_sessionmaker, set_context
+from almanac.services import access, forecasting, runs
 from tests.api.helpers import Browser, create_org, new_browser, run_jobs, signup
 
 pytestmark = pytest.mark.db
@@ -201,3 +205,65 @@ def test_free_plan_limits_runs_per_month(app: FastAPI, admin_engine: Engine) -> 
     response = browser.post(f"/api/v1/orgs/{slug}/runs", json={})
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "plan_limit"
+
+
+def test_order_value_of_the_largest_accepted_catalogue_values_is_stored(
+    app: FastAPI, admin_engine: Engine
+) -> None:
+    browser, slug = _org_with_data(app, admin_engine)
+    with admin_engine.begin() as connection:  # the largest unit cost and pack size the catalogue can hold
+        connection.execute(
+            text(
+                "UPDATE skus SET pack_size = 9999999999.999, unit_cost = 9999999999.9999"
+                " WHERE code IN ('SKU-006', 'SKU-009')"
+            )
+        )
+    started = browser.post(f"/api/v1/orgs/{slug}/runs", json={"horizon_weeks": 8})
+    assert started.status_code == 201, started.text
+    run_jobs()
+    run = browser.get(f"/api/v1/orgs/{slug}/runs/{started.json()['id']}").json()
+    assert run["status"] == "succeeded", run["error"]
+    with admin_engine.connect() as connection:
+        values = (
+            connection.execute(
+                text(
+                    "SELECT r.order_value FROM recommendations r JOIN skus s ON s.id = r.sku_id"
+                    " WHERE s.code IN ('SKU-006', 'SKU-009') AND r.order_qty > 0"
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert values
+    assert all(value > 10**19 for value in values)
+
+
+def test_cancel_that_lands_while_the_worker_claims_the_run_is_not_lost(
+    app: FastAPI, admin_engine: Engine
+) -> None:
+    browser, slug = _org_with_data(app, admin_engine)
+    run_id = uuid.UUID(browser.post(f"/api/v1/orgs/{slug}/runs", json={}).json()["id"])
+    user_id = uuid.UUID(browser.get("/api/v1/auth/session").json()["user"]["id"])
+    db = get_sessionmaker()()
+    set_context(db, DbContext(user_id=user_id))
+    user = db.get(User, user_id)
+    org_access = access.resolve(db, slug, user=user, api_key=None, ip_address=None)
+    started: dict[str, object] = {}
+    try:
+        runs.cancel(db, org_access, run_id)  # cancelled, not yet committed
+        db.flush()
+        worker = threading.Thread(
+            target=lambda: started.update(config=forecasting._start(run_id, org_access.org.id))
+        )
+        worker.start()  # the worker claims the run meanwhile
+        worker.join(timeout=1.0)
+        db.commit()
+        worker.join(timeout=30)
+        assert not worker.is_alive()
+    finally:
+        db.close()
+    assert started["config"] is None
+    run = browser.get(f"/api/v1/orgs/{slug}/runs/{run_id}").json()
+    assert run["status"] == "cancelled"
+    # So a new run can start, and the cancelled one never runs next to it.
+    assert browser.post(f"/api/v1/orgs/{slug}/runs", json={}).status_code == 201

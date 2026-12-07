@@ -163,7 +163,7 @@ def test_export_contains_the_organizations_data_and_only_its_data(app: FastAPI, 
     _seed(admin_engine, _org_id(alice, alpha), "alpha", active_run=True)
     _seed(admin_engine, _org_id(bob, beta), "beta", active_run=True)
 
-    response = alice.get(f"/api/v1/orgs/{alpha}/export")
+    response = alice.post(f"/api/v1/orgs/{alpha}/export")
     assert response.status_code == 200, response.text
     assert response.headers["content-type"] == "application/zip"
     assert response.headers["content-disposition"].startswith(f'attachment; filename="almanac-{alpha}-')
@@ -217,7 +217,7 @@ def test_export_without_an_active_run_omits_forecast_files(app: FastAPI, admin_e
     owner = signup(new_browser(app), "owner@example.com")
     slug = create_org(owner, "Corner Shop")
     _seed(admin_engine, _org_id(owner, slug), "shop", active_run=False)
-    files = _archive(owner.get(f"/api/v1/orgs/{slug}/export"))
+    files = _archive(owner.post(f"/api/v1/orgs/{slug}/export"))
     assert set(files) == BASE_FILES
     (run,) = files["runs.csv"]
     assert (run["status"], run["is_active"], run["error"]) == ("failed", "false", "boom")
@@ -227,7 +227,7 @@ def test_export_needs_manage_settings_and_membership(app: FastAPI, admin_engine:
     owner = signup(new_browser(app), "owner@example.com")
     slug = create_org(owner, "Corner Shop")
     analyst = _join_as(app, owner, slug, "analyst@example.com", "analyst")
-    denied = analyst.get(f"/api/v1/orgs/{slug}/export")
+    denied = analyst.post(f"/api/v1/orgs/{slug}/export")
     assert denied.status_code == 403
     assert denied.json()["error"]["code"] == "forbidden"
 
@@ -236,13 +236,13 @@ def test_export_needs_manage_settings_and_membership(app: FastAPI, admin_engine:
     ]
     machine = new_browser(app).client
     assert (
-        machine.get(f"/api/v1/orgs/{slug}/export", headers={"Authorization": f"Bearer {key}"}).status_code
+        machine.post(f"/api/v1/orgs/{slug}/export", headers={"Authorization": f"Bearer {key}"}).status_code
         == 403
     )
 
     outsider = signup(new_browser(app), "outsider@example.com")
-    assert outsider.get(f"/api/v1/orgs/{slug}/export").status_code == 404
-    assert new_browser(app).get(f"/api/v1/orgs/{slug}/export").status_code == 401
+    assert outsider.post(f"/api/v1/orgs/{slug}/export").status_code == 404
+    assert new_browser(app).post(f"/api/v1/orgs/{slug}/export").status_code == 401
 
     with admin_engine.connect() as connection:
         exported = connection.execute(
@@ -255,7 +255,40 @@ def test_exports_are_rate_limited_per_organization(app: FastAPI) -> None:
     owner = signup(new_browser(app), "owner@example.com")
     slug = create_org(owner, "Corner Shop")
     for _ in range(10):
-        assert owner.get(f"/api/v1/orgs/{slug}/export").status_code == 200
-    limited = owner.get(f"/api/v1/orgs/{slug}/export")
+        assert owner.post(f"/api/v1/orgs/{slug}/export").status_code == 200
+    limited = owner.post(f"/api/v1/orgs/{slug}/export")
     assert limited.status_code == 429
     assert int(limited.headers["Retry-After"]) > 0
+
+
+def test_export_is_a_csrf_protected_post(app: FastAPI, admin_engine: Engine) -> None:
+    owner = signup(new_browser(app), "owner@example.com")
+    slug = create_org(owner, "Corner Shop")
+    # A link or top-level navigation from another site (GET, or POST without the CSRF header) does nothing.
+    assert owner.get(f"/api/v1/orgs/{slug}/export").status_code == 405
+    forged = owner.client.post(f"/api/v1/orgs/{slug}/export")
+    assert forged.status_code == 403
+    assert forged.json()["error"]["code"] == "forbidden"
+    with admin_engine.connect() as connection:
+        exported = connection.execute(
+            text("SELECT count(*) FROM audit_events WHERE action = 'org.exported'")
+        ).scalar_one()
+        counted = connection.execute(
+            text("SELECT count(*) FROM rate_limit_counters WHERE bucket LIKE 'export-%'")
+        ).scalar_one()
+    assert (exported, counted) == (0, 0)
+    assert owner.post(f"/api/v1/orgs/{slug}/export").status_code == 200
+
+
+def test_exports_are_rate_limited_per_user_across_organizations(app: FastAPI) -> None:
+    owner = signup(new_browser(app), "owner@example.com")
+    slugs = [create_org(owner, f"Shop {i}") for i in range(3)]
+    for slug in slugs[:2]:
+        for _ in range(10):
+            assert owner.post(f"/api/v1/orgs/{slug}/export").status_code == 200
+    limited = owner.post(f"/api/v1/orgs/{slugs[2]}/export")
+    assert limited.status_code == 429
+    assert int(limited.headers["Retry-After"]) > 0
+    # Another member of that organization still has their own quota.
+    other = _join_as(app, owner, slugs[2], "admin@example.com", "admin")
+    assert other.post(f"/api/v1/orgs/{slugs[2]}/export").status_code == 200

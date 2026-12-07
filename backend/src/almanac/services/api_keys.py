@@ -16,7 +16,7 @@ from almanac.db.session import get_context, set_context
 from almanac.errors import InvalidInput, NotFound
 from almanac.security import crypto
 from almanac.services import audit
-from almanac.services.access import OrgAccess, Permission, check_limit, usage
+from almanac.services.access import OrgAccess, Permission, check_limit, lock_org, usage
 
 _FORMAT = re.compile(r"^alm_([a-z2-7]{10})_([A-Za-z0-9_-]{43})$")
 _TOUCH_INTERVAL = timedelta(minutes=5)
@@ -39,6 +39,7 @@ def create(
         raise InvalidInput("Scope must be read or write.", details={"field": "scope"})
     if expires_in_days is not None and not 1 <= expires_in_days <= 730:
         raise InvalidInput("Expiry must be 1 to 730 days.", details={"field": "expires_in_days"})
+    lock_org(db, access.org.id)
     check_limit(
         access, usage(db, access.org.id)["api_keys"], 1, limit=access.limits.max_api_keys, what="API keys"
     )

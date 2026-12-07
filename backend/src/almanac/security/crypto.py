@@ -59,6 +59,12 @@ def token_hash(token: str) -> bytes:
     return hashlib.sha256(token.encode()).digest()
 
 
+def recovery_code_hash(secret: bytes, *, user_id: bytes, code: str) -> bytes:
+    """HMAC-SHA256 of a normalized recovery code under the server secret, bound to its user. Recovery codes
+    are short enough to enumerate, so a database copy alone must not be enough to check guesses."""
+    return hmac.new(secret, b"recovery:" + user_id + b":" + code.encode(), hashlib.sha256).digest()
+
+
 def encrypt(key: bytes, plaintext: bytes, *, associated_data: bytes) -> bytes:
     nonce = secrets.token_bytes(12)
     return nonce + AESGCM(key).encrypt(nonce, plaintext, associated_data)

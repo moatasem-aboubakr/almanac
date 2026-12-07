@@ -35,6 +35,13 @@ class Page:
     page_size: int
 
 
+def _contains_pattern(search: str) -> str:
+    """An ILIKE pattern (used with ``escape="\\"``) matching the typed text literally anywhere. The escape
+    character itself is escaped first, then the wildcards."""
+    literal = search.strip()[:64].replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{literal}%"
+
+
 def _run_for(db: Session, access: OrgAccess, run_id: uuid.UUID | None) -> ForecastRun | None:
     if run_id is None:
         return active(db, access)
@@ -121,8 +128,8 @@ def list_skus(
         .where(Sku.org_id == org_id, Sku.is_active)
     )
     if search:
-        pattern = f"%{search.strip()[:64].replace('%', r'\%').replace('_', r'\_')}%"
-        query = query.where(or_(Sku.code.ilike(pattern), Sku.name.ilike(pattern)))
+        pattern = _contains_pattern(search)
+        query = query.where(or_(Sku.code.ilike(pattern, escape="\\"), Sku.name.ilike(pattern, escape="\\")))
     if demand_class:
         query = query.where(RunSeries.demand_class == demand_class)
     total = int(db.scalar(select(func.count()).select_from(query.subquery())) or 0)
@@ -277,8 +284,8 @@ def recommendations(
     if only_reorder:
         query = query.where(Recommendation.order_qty > 0)
     if search:
-        pattern = f"%{search.strip()[:64].replace('%', r'\%').replace('_', r'\_')}%"
-        query = query.where(or_(Sku.code.ilike(pattern), Sku.name.ilike(pattern)))
+        pattern = _contains_pattern(search)
+        query = query.where(or_(Sku.code.ilike(pattern, escape="\\"), Sku.name.ilike(pattern, escape="\\")))
     orders: dict[str, list[Any]] = {
         URGENCY_SORT: [Recommendation.stockout_probability.desc(), Recommendation.order_qty.desc(), Sku.code],
         "value": [Recommendation.order_value.desc().nulls_last(), Sku.code],

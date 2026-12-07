@@ -70,24 +70,35 @@ in `backend/src/almanac/config.py`):
 | Setting | Production value |
 |---|---|
 | `ALMANAC_ENVIRONMENT` | `production` |
-| `ALMANAC_SECRET_KEY` | `secrets.token_hex(32)`; must not contain "dev" |
-| `ALMANAC_ENCRYPTION_KEY` | base64 of 32 random bytes; back it up with the database, see the runbook |
+| `ALMANAC_SECRET_KEY` | `secrets.token_hex(32)`; must not contain "dev", be a value published in the repository (test or template keys) or have little variety |
+| `ALMANAC_ENCRYPTION_KEY` | base64 of 32 random bytes (same rules); back it up with the database, see the runbook |
 | `ALMANAC_PUBLIC_URL` | `https://<your host>` |
-| `ALMANAC_ALLOWED_HOSTS` | `["<your host>"]` |
+| `ALMANAC_ALLOWED_HOSTS` | `["<your host>"]`; `"*"` is refused |
 | `ALMANAC_COOKIE_SECURE` | `true` (default) |
 | `ALMANAC_MAIL_BACKEND` | `smtp` (default) with `ALMANAC_SMTP_*` set |
+| `ALMANAC_SMTP_STARTTLS` / `ALMANAC_SMTP_IMPLICIT_TLS` | one of them `true` unless `ALMANAC_SMTP_HOST` is a loopback address; the relay's certificate and host name are verified |
+| `ALMANAC_METRICS_TOKEN` | `secrets.token_urlsafe(32)`; or `ALMANAC_METRICS_PUBLIC=true` if `/metrics` is reachable only from a private network |
 | `ALMANAC_STRIPE_WEBHOOK_SECRET` | required when `ALMANAC_STRIPE_SECRET_KEY` is set |
 | `ALMANAC_LOG_LEVEL` | not `DEBUG` |
 
-Also set `ALMANAC_METRICS_TOKEN`, or block `/metrics` at the proxy.
+`ALMANAC_ENVIRONMENT` has no default, so a `.env` without it does not start (instead of skipping these
+checks). Block `/metrics` at the proxy as well, as in the examples below.
 
 ## Reverse proxy
 
 The proxy terminates TLS, forwards to `127.0.0.1:8000`, keeps the original `Host` header (it must be in
-`ALMANAC_ALLOWED_HOSTS`) and sets `X-Forwarded-Proto`. Because the proxy's connections reach the container
-from the Docker network gateway, `.env` sets `ALMANAC_FORWARDED_ALLOW_IPS=*`; that is safe only while the
-API port is published on loopback and the proxy **replaces** any client-supplied `X-Forwarded-For` with the
-client address, which per-IP rate limiting relies on.
+`ALMANAC_ALLOWED_HOSTS`) and sets `X-Forwarded-Proto`. Per-IP rate limits and the audit log use the client
+address from `X-Forwarded-For`, so the API must trust that header from the proxy only:
+
+- Set `ALMANAC_FORWARDED_ALLOW_IPS` to the proxy's address as the API container sees it, never `*` (with
+  `*`, anything that can reach port 8000, such as another local user or container, or a proxy that appends
+  instead of replacing, picks the address). With the proxy on the host, connections arrive from the
+  gateway of the compose network:
+  `docker network inspect almanac_default --format '{{range .IPAM.Config}}{{.Gateway}}{{end}}'`
+  (for example `172.18.0.1`). Check it again whenever the network is recreated (`docker compose down`); if
+  it is wrong, every request appears to come from the gateway and all users share the per-IP limits.
+- Keep the API port published on loopback (`ALMANAC_HTTP_BIND`, the default).
+- The proxy must **replace** any client-supplied `X-Forwarded-For` with the client address.
 
 Caddy (automatic certificates; it replaces `X-Forwarded-For` by default):
 

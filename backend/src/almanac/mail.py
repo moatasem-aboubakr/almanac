@@ -4,6 +4,7 @@ a request; the ``console`` backend (development and tests only) logs messages an
 from __future__ import annotations
 
 import smtplib
+import ssl
 from dataclasses import dataclass, field
 from email.message import EmailMessage
 from email.utils import make_msgid
@@ -44,6 +45,7 @@ class SmtpMailer:
     username: str | None
     password: str | None
     starttls: bool
+    implicit_tls: bool = False
     timeout: float = 10.0
 
     def send(self, email: Email) -> None:
@@ -53,9 +55,16 @@ class SmtpMailer:
         message["Subject"] = email.subject
         message["Message-ID"] = make_msgid(domain=self.sender.rsplit("@", 1)[-1].rstrip(">"))
         message.set_content(email.text)
-        with smtplib.SMTP(self.host, self.port, timeout=self.timeout) as smtp:
+        # Both TLS modes verify the relay's certificate and host name before credentials or mail are sent.
+        context = ssl.create_default_context()
+        smtp = (
+            smtplib.SMTP_SSL(self.host, self.port, timeout=self.timeout, context=context)
+            if self.implicit_tls
+            else smtplib.SMTP(self.host, self.port, timeout=self.timeout)
+        )
+        with smtp:
             if self.starttls:
-                smtp.starttls()
+                smtp.starttls(context=context)
             if self.username and self.password:
                 smtp.login(self.username, self.password)
             smtp.send_message(message)
@@ -74,6 +83,7 @@ def get_mailer(settings: Settings) -> Mailer:
         username=settings.smtp_username,
         password=settings.smtp_password.get_secret_value() if settings.smtp_password else None,
         starttls=settings.smtp_starttls,
+        implicit_tls=settings.smtp_implicit_tls,
     )
 
 

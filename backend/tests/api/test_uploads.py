@@ -480,3 +480,48 @@ def test_demo_dataset_loads_through_the_upload_path(app: FastAPI, admin_engine: 
     again = owner.post(f"/api/v1/orgs/{slug}/demo")
     assert again.status_code == 200
     assert [item["id"] for item in again.json()["uploads"]] == [item["id"] for item in loaded]
+
+
+# --- hostile files ---------------------------------------------------------------------------------
+
+
+def test_long_headers_do_not_inflate_the_stored_report(app: FastAPI, admin_engine: Engine) -> None:
+    owner, slug = owner_with_org(app)
+    long_header = "sku" + "\U0001f600" * 200  # matched as 'sku'; the row stays under the header limit
+    created = upload(owner, slug, (",".join([long_header] * 64) + "\n").encode(), kind="catalog").json()
+    huge = "sku" + "\U0001f600" * 131_000
+    rejected = upload(owner, slug, (",".join([huge] * 2) + "\n").encode(), kind="catalog").json()
+    run_jobs()
+    for upload_id, code in ((created["id"], "ambiguous_columns"), (rejected["id"], "header_too_long")):
+        result = owner.get(f"/api/v1/orgs/{slug}/uploads/{upload_id}").json()
+        assert result["status"] == "failed"
+        assert [item["code"] for item in result["report"]["issues"]] == [code]
+    listed = owner.get(f"/api/v1/orgs/{slug}/uploads")
+    assert listed.json()["total"] == 2
+    assert len(listed.content) < 5_000
+    with admin_engine.connect() as connection:
+        stored = connection.execute(text("SELECT max(length(error) + length(report::text)) FROM uploads"))
+        assert stored.scalar_one() < 2_000
+
+
+@pytest.mark.parametrize(
+    ("kind", "content"),
+    [
+        ("catalog", b"sku,unit_cost\nA,99999999999\n"),
+        ("catalog", b"sku,pack_size\nA,9999999999\n"),
+        ("sales", b"date,sku,quantity,unit_price\n2024-01-01,A,1000000,999999999999\n2024-01-02,A,1,1\n"),
+    ],
+)
+def test_values_too_large_for_the_database_fail_with_a_report(
+    app: FastAPI, admin_engine: Engine, kind: str, content: bytes
+) -> None:
+    owner, slug = owner_with_org(app)
+    result = processed(owner, slug, upload(owner, slug, content, kind=kind).json()["id"])
+    assert result["status"] == "failed"
+    assert "internal error" not in result["error"]
+    assert "out_of_range" in [item["code"] for item in result["report"]["issues"]]
+    with admin_engine.connect() as connection:
+        jobs = connection.execute(
+            text("SELECT status, attempts FROM jobs WHERE kind = 'process_upload'")
+        ).all()
+    assert [tuple(job) for job in jobs] == [("succeeded", 1)]

@@ -27,7 +27,8 @@ const KNOWN_CODES = new Set<string>([
 ]);
 
 export const API_BASE = "/api/v1";
-const CSRF_COOKIES = ["__Host-almanac_csrf", "almanac_csrf"] as const;
+const CSRF_COOKIE_SECURE = "__Host-almanac_csrf";
+const CSRF_COOKIE_PLAIN = "almanac_csrf"; // local development over plain HTTP only
 
 export class ApiError extends Error {
   readonly status: number;
@@ -122,28 +123,41 @@ export function networkError(): ApiError {
 
 let storedCsrfToken: string | null = null;
 
-/** Remember the token returned by sign-in or the session endpoint, for when the cookie is unreadable. */
+/** Remember the token returned by sign-in or the session endpoint; it is preferred over the cookie. */
 export function setCsrfToken(token: string | null): void {
   storedCsrfToken = token;
 }
 
+/** A cookie's decoded value, or null when it is missing or malformed. Never throws. */
 export function readCookie(name: string): string | null {
   for (const part of document.cookie.split(";")) {
     const index = part.indexOf("=");
     if (index === -1) continue;
     if (part.slice(0, index).trim() === name) {
-      return decodeURIComponent(part.slice(index + 1).trim());
+      try {
+        return decodeURIComponent(part.slice(index + 1).trim());
+      } catch {
+        return null;
+      }
     }
   }
   return null;
 }
 
+/**
+ * The token held in memory from sign-in or the session comes first. Cookies are only a fallback (after a
+ * reload, before the session has loaded): a sibling subdomain can plant an unprefixed cookie ("cookie
+ * tossing"), so over HTTPS only the __Host- cookie, which it cannot set, is read.
+ */
 export function csrfToken(): string | null {
-  for (const name of CSRF_COOKIES) {
+  if (storedCsrfToken) return storedCsrfToken;
+  const names =
+    location.protocol === "https:" ? [CSRF_COOKIE_SECURE] : [CSRF_COOKIE_SECURE, CSRF_COOKIE_PLAIN];
+  for (const name of names) {
     const value = readCookie(name);
     if (value) return value;
   }
-  return storedCsrfToken;
+  return null;
 }
 
 // --- session interruptions ---------------------------------------------------------------------------
@@ -246,9 +260,15 @@ function filenameFrom(disposition: string | null, fallback: string): string {
   return name.replace(/[/\\]/g, "_");
 }
 
-/** Fetch a file (CSV or ZIP export) with the session cookie, keeping the API's error handling. */
-export async function download(path: string, fallbackName: string, query?: Query): Promise<DownloadedFile> {
-  const response = await send(path, query ? { query } : {});
+/** Fetch a file (CSV or ZIP export) with the session cookie, keeping the API's error handling. Use POST
+ * (which sends the CSRF header) for exports that have side effects such as an audit entry or a quota. */
+export async function download(
+  path: string,
+  fallbackName: string,
+  query?: Query,
+  method: "GET" | "POST" = "GET",
+): Promise<DownloadedFile> {
+  const response = await send(path, query ? { method, query } : { method });
   return {
     blob: await response.blob(),
     filename: filenameFrom(response.headers.get("content-disposition"), fallbackName),

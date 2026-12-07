@@ -40,14 +40,13 @@ SNIFF_BYTES = 64 * 1024
 MAX_FILENAME_CHARS = 255
 STORE_TIMEOUT = "300s"
 _COPY_CHUNK_CHARS = 1024 * 1024
-_HIDDEN_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"})
 
 
 def sanitize_filename(raw: str | None) -> str:
     """The display name of an uploaded file: its last path segment without control or invisible
     formatting characters (which could disguise the name), at most 255 characters. Never used in paths."""
     name = (raw or "").replace("\\", "/").rsplit("/", 1)[-1]
-    name = "".join(ch for ch in name if unicodedata.category(ch) not in _HIDDEN_CATEGORIES).strip()
+    name = "".join(ch for ch in name if unicodedata.category(ch) not in ingest.HIDDEN_CATEGORIES).strip()
     return name[:MAX_FILENAME_CHARS] or "upload.csv"
 
 

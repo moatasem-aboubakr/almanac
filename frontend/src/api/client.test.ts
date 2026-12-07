@@ -6,6 +6,7 @@ import { ApiError, csrfToken, normalizeError, onSessionInterrupted, request, set
 afterEach(() => {
   setCsrfToken(null);
   onSessionInterrupted(null);
+  vi.unstubAllGlobals();
 });
 
 function headersOf(fetchMock: ReturnType<typeof mockFetch>, call = 0): Headers {
@@ -37,6 +38,32 @@ describe("CSRF token", () => {
     await request("/account", { method: "PATCH", body: { display_name: "Ada" } });
 
     expect(headersOf(fetchMock).get("X-CSRF-Token")).toBe("from-login");
+  });
+
+  it("prefers the token held from sign-in over any cookie, so a tossed cookie is not used", async () => {
+    setCsrfToken("from-login");
+    vi.spyOn(document, "cookie", "get").mockReturnValue("almanac_csrf=tossed; __Host-almanac_csrf=tossed");
+    const fetchMock = mockFetch({ "PATCH /account": { body: { status: "updated" } } });
+
+    await request("/account", { method: "PATCH", body: { display_name: "Ada" } });
+
+    expect(headersOf(fetchMock).get("X-CSRF-Token")).toBe("from-login");
+  });
+
+  it("treats a malformed cookie as missing instead of failing the request", async () => {
+    vi.spyOn(document, "cookie", "get").mockReturnValue("almanac_csrf=%E0");
+    const fetchMock = mockFetch({ "POST /auth/login": { body: { mfa_required: false, csrf_token: "t" } } });
+
+    await request("/auth/login", { method: "POST", body: {}, handlesAuthErrors: true });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(headersOf(fetchMock).has("X-CSRF-Token")).toBe(false);
+  });
+
+  it("reads only the __Host- cookie over HTTPS", () => {
+    vi.stubGlobal("location", { protocol: "https:" });
+    vi.spyOn(document, "cookie", "get").mockReturnValue("almanac_csrf=tossed");
+    expect(csrfToken()).toBeNull();
   });
 
   it("does not send the token on reads", async () => {

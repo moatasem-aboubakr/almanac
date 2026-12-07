@@ -11,9 +11,12 @@ from almanac.services import exports
 router = APIRouter(prefix="/api/v1", tags=["data rights"])
 
 
-@router.get("/orgs/{slug}/export", response_class=StreamingResponse)
+@router.post("/orgs/{slug}/export", response_class=StreamingResponse)
 def export_org(db: DbDep, access: OrgDep) -> StreamingResponse:
-    """A ZIP archive of the organization's data as CSV files, streamed while it is produced."""
+    """A ZIP archive of the organization's data as CSV files, streamed while it is produced.
+
+    A POST, so it needs the CSRF header: starting an export uses up the hourly quota and is audited, so
+    another site must not be able to trigger it with a link."""
     info = exports.start(db, access)
     db.commit()
     return StreamingResponse(

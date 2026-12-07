@@ -25,7 +25,8 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: postgres:16
+        # Pinned by digest like the images in deploy/; update together with them.
+        image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -44,10 +45,10 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
           python-version: ${{ env.PYTHON_VERSION }}
@@ -69,7 +70,7 @@ jobs:
           uv run --locked mypy --strict $TOOLING_PY
       - name: Test
         run: uv run --locked pytest --cov --cov-report=term --cov-report=xml
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: backend-coverage
@@ -85,10 +86,10 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -112,11 +113,11 @@ jobs:
       # gitleaks-action lists the commits of a pull request through the API.
       pull-requests: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
           python-version: ${{ env.PYTHON_VERSION }}
@@ -128,14 +129,14 @@ jobs:
             --output-file "$RUNNER_TEMP/requirements.txt"
           uvx pip-audit@2.10.1 --strict --disable-pip --require-hashes \
             --requirement "$RUNNER_TEMP/requirements.txt"
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
       - name: Audit npm dependencies
         working-directory: frontend
         run: npm audit --audit-level=high
       - name: Scan history for secrets
-        uses: gitleaks/gitleaks-action@v3
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Required only when the repository belongs to an organization.
@@ -150,12 +151,12 @@ jobs:
       COMPOSE_FILE: deploy/docker-compose.yml
       ALMANAC_IMAGE: almanac:ci
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build image
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: deploy/Dockerfile
@@ -185,8 +186,10 @@ jobs:
               f"ALMANAC_ENCRYPTION_KEY={base64.b64encode(secrets.token_bytes(32)).decode()}\n"
               "ALMANAC_PUBLIC_URL=https://localhost\n"
               'ALMANAC_ALLOWED_HOSTS=["localhost"]\n'
-              "ALMANAC_FORWARDED_ALLOW_IPS=*\n"
-              "ALMANAC_SMTP_HOST=mailpit\n"
+              f"ALMANAC_METRICS_TOKEN={secrets.token_urlsafe(32)}\n"
+              # No mail is sent; production requires TLS towards a relay that is not on loopback.
+              "ALMANAC_SMTP_HOST=smtp.invalid\n"
+              "ALMANAC_SMTP_STARTTLS=true\n"
               "ALMANAC_WEB_CONCURRENCY=1\n"
               "ALMANAC_FORECAST_THREADS=2\n"
           )

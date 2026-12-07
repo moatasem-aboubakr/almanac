@@ -65,7 +65,7 @@ flowchart LR
 | # | STRIDE | Threat | Control | Residual risk |
 |---|---|---|---|---|
 | T1 | Spoofing | Password guessing and credential stuffing | argon2id hashes; per-account and per-IP rate limits stored in PostgreSQL; uniform error and timing for unknown accounts; optional TOTP | Distributed low-rate stuffing below limits; mitigated by TOTP, not eliminated |
-| T2 | Spoofing | Account pre-hijacking (register a victim's email first) | Sign-in requires a verified email; password reset verifies the address and revokes sessions | None known |
+| T2 | Spoofing | Account pre-hijacking (register a victim's email first) | Sign-in requires a verified email; verifying needs the emailed link and the account's current password (same answer for a wrong password and a bad link, rate-limited per link), so the owner's click never activates a password someone else chose; the verify page offers a password reset, which verifies the address and revokes sessions | None known |
 | T3 | Spoofing | Session theft or fixation | 256-bit opaque tokens, HttpOnly, SameSite=Lax, `__Host-` prefix, idle and absolute expiry, rotation after MFA, revocation on password change | A cookie stolen from a compromised device works until expiry or revocation |
 | T4 | Spoofing | TOTP code replay | Last accepted time step stored; a step is accepted once | Real-time phishing proxies (TOTP is not phishing-resistant) |
 | T5 | Tampering | Cross-site request forgery | CSRF token bound to the session by HMAC, required on every unsafe method; SameSite=Lax; JSON bodies; no CORS | None known |

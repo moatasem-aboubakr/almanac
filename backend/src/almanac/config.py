@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import ipaddress
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -17,11 +18,41 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 Environment = Literal["development", "test", "production"]
 
+# Keys published in this repository (test fixtures, templates): anyone can read them, so production
+# refuses them even though they are well-formed.
+_PUBLISHED_KEYS = frozenset(
+    {
+        "test-secret-key-0123456789abcdefghijklmnop",
+        base64.b64encode(b"k" * 32).decode(),
+        "replace-with-a-generated-value",
+    }
+)
+
+
+def _low_variety(value: str | bytes, *, min_distinct: int) -> bool:
+    """Whether ``value`` is clearly not random: too few distinct symbols, or a short pattern repeated."""
+    if len(set(value)) < min_distinct:
+        return True
+    length = len(value)
+    return any(
+        value == (value[:period] * (length // period + 1))[:length] for period in range(1, length // 2 + 1)
+    )
+
+
+def _is_loopback(host: str) -> bool:
+    if host.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="ALMANAC_", env_file=".env", extra="ignore")
 
-    environment: Environment = "development"
+    # No default: a missing value must not silently skip the production checks.
+    environment: Environment = Field(description="development, test or production")
 
     database_url: str = Field(description="SQLAlchemy URL for the application role (almanac_app)")
     database_admin_url: str | None = Field(
@@ -46,6 +77,7 @@ class Settings(BaseSettings):
     smtp_username: str | None = None
     smtp_password: SecretStr | None = None
     smtp_starttls: bool = False
+    smtp_implicit_tls: bool = Field(default=False, description="TLS from the first byte (SMTPS, port 465)")
 
     storage_dir: Path = Path("var/storage")
     max_upload_bytes: int = Field(default=50 * 1024 * 1024, ge=1024)
@@ -56,6 +88,9 @@ class Settings(BaseSettings):
     stripe_price_business: str | None = None
 
     metrics_token: SecretStr | None = None
+    metrics_public: bool = Field(
+        default=False, description="Allow /metrics without a token in production (private network only)"
+    )
     frontend_dist: Path | None = None
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     log_json: bool = True
@@ -83,6 +118,12 @@ class Settings(BaseSettings):
         return value
 
     @model_validator(mode="after")
+    def _one_smtp_tls_mode(self) -> Settings:
+        if self.smtp_starttls and self.smtp_implicit_tls:
+            raise ValueError("set smtp_starttls or smtp_implicit_tls, not both")
+        return self
+
+    @model_validator(mode="after")
     def check_production(self) -> Settings:
         if self.environment != "production":
             return self
@@ -93,8 +134,30 @@ class Settings(BaseSettings):
             problems.append("mail_backend must be smtp")
         if not self.public_url.startswith("https://"):
             problems.append("public_url must use https")
-        if "dev" in self.secret_key.get_secret_value().lower():
-            problems.append("secret_key looks like a development value")
+        secret_key = self.secret_key.get_secret_value()
+        if (
+            secret_key in _PUBLISHED_KEYS
+            or "dev" in secret_key.lower()
+            or _low_variety(secret_key, min_distinct=8)
+        ):
+            problems.append(
+                "secret_key looks like a development, published or non-random value; generate one"
+            )
+        if self.encryption_key.get_secret_value() in _PUBLISHED_KEYS or _low_variety(
+            self.encryption_key_bytes, min_distinct=16
+        ):
+            problems.append("encryption_key looks like a published or non-random value; generate one")
+        if "*" in self.allowed_hosts:
+            problems.append("allowed_hosts must list the host names, not '*'")
+        if not (self.smtp_starttls or self.smtp_implicit_tls) and not _is_loopback(self.smtp_host):
+            problems.append(
+                "smtp_starttls or smtp_implicit_tls must be true unless smtp_host is a loopback address"
+            )
+        if self.metrics_token is None and not self.metrics_public:
+            problems.append(
+                "metrics_token is required (or metrics_public=true when /metrics is reachable only from a "
+                "private network)"
+            )
         if self.stripe_secret_key and not self.stripe_webhook_secret:
             problems.append("stripe_webhook_secret is required when stripe_secret_key is set")
         if self.log_level == "DEBUG":

@@ -494,7 +494,7 @@ class Recommendation(Base):
     expected_fill_rate: Mapped[float] = mapped_column(Float, nullable=False)
     lead_time_weeks: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     review_period_weeks: Mapped[int] = mapped_column(SmallInteger, nullable=False)
-    order_value: Mapped[Decimal | None] = mapped_column(Numeric(16, 2))
+    order_value: Mapped[Decimal | None] = mapped_column(Numeric(24, 2))  # unit_cost x order_qty
     details: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
 
 

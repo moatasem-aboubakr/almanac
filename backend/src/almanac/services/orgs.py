@@ -16,15 +16,32 @@ from sqlalchemy.orm import Session
 
 from almanac.db.models import Invitation, Membership, Organization, User
 from almanac.db.session import get_context, set_context
-from almanac.errors import Conflict, EmailNotVerified, InvalidInput, NotFound, PermissionDenied
+from almanac.errors import (
+    Conflict,
+    EmailNotVerified,
+    InvalidInput,
+    NotFound,
+    PermissionDenied,
+    PlanLimitExceeded,
+)
 from almanac.jobs import queue
-from almanac.security import crypto
-from almanac.services import audit
-from almanac.services.access import ROLE_RANK, OrgAccess, Permission, check_limit, usage
+from almanac.security import crypto, ratelimit
+from almanac.services import audit, billing
+from almanac.services.access import (
+    PLAN_LIMITS,
+    ROLE_RANK,
+    OrgAccess,
+    Permission,
+    check_limit,
+    lock_org,
+    usage,
+)
 from almanac.services.accounts import normalize_email
 from almanac.services.audit import Actor
 
 INVITATION_TTL = timedelta(days=7)
+MAX_OWNED_ORGS = 20
+ORGS_CREATED_PER_USER = ratelimit.Limit("org-create-user", 5, timedelta(hours=1))
 _SLUG_CLEAN = re.compile(r"[^a-z0-9]+")
 
 
@@ -56,6 +73,18 @@ def create(db: Session, user: User, *, name: str, actor: Actor) -> Organization:
     name = name.strip()
     if not 1 <= len(name) <= 100:
         raise InvalidInput("Use 1 to 100 characters for the name.", details={"field": "name"})
+    owned = db.scalar(
+        select(func.count())
+        .select_from(Membership)
+        .where(Membership.user_id == user.id, Membership.role == "owner")
+    )
+    if int(owned or 0) >= MAX_OWNED_ORGS:
+        raise Conflict(
+            f"You already own {MAX_OWNED_ORGS} organizations, the most one account can own. Delete one you"
+            " no longer need, or make someone else its owner and leave it, before creating another.",
+            details={"limit": MAX_OWNED_ORGS},
+        )
+    ratelimit.hit(db, ORGS_CREATED_PER_USER, str(user.id))
     base = _slug_base(name)
     slug = base
     for _ in range(5):
@@ -127,6 +156,7 @@ def delete(db: Session, access: OrgAccess, *, confirm_slug: str) -> None:
     if confirm_slug != access.org.slug:
         raise InvalidInput("Type the organization's slug to confirm.", details={"field": "confirm_slug"})
     org_id, slug, name = access.org.id, access.org.slug, access.org.name
+    billing.cancel_subscription_for_deleted_org(db, access.org)
     queue.enqueue(db, "purge_org_files", {"org_id": str(org_id)})
     db.delete(access.org)
     db.flush()
@@ -170,6 +200,7 @@ def change_role(db: Session, access: OrgAccess, user_id: uuid.UUID, role: str) -
     access.require(Permission.MANAGE_MEMBERS)
     if role not in ROLE_RANK:
         raise InvalidInput("Unknown role.", details={"field": "role"})
+    lock_org(db, access.org.id)
     membership = _membership(db, access, user_id)
     is_owner = access.role == "owner"
     touches_privileged = role in ("owner", "admin") or membership.role in ("owner", "admin")
@@ -194,6 +225,7 @@ def remove_member(db: Session, access: OrgAccess, user_id: uuid.UUID) -> None:
     is_self = access.user is not None and access.user.id == user_id
     if not is_self:
         access.require(Permission.MANAGE_MEMBERS)
+    lock_org(db, access.org.id)
     membership = _membership(db, access, user_id)
     if not is_self and membership.role in ("owner", "admin") and access.role != "owner":
         raise PermissionDenied("Only an owner can remove an owner or admin.")
@@ -220,6 +252,7 @@ def invite(db: Session, access: OrgAccess, *, email: str, role: str) -> Invitati
     if role == "admin" and access.role != "owner":
         raise PermissionDenied("Only an owner can invite admins.")
     email = normalize_email(email)
+    lock_org(db, access.org.id)
     already_member = db.scalar(
         select(func.count())
         .select_from(Membership)
@@ -330,6 +363,21 @@ def preview_invitation(db: Session, token: str) -> InvitationPreview:
     )
 
 
+def _check_member_seat(db: Session, org: Organization) -> None:
+    """The member limit of the organization's current plan, checked again when someone joins: the plan may
+    have changed since the invitation was sent. Call with the organization locked."""
+    limit = PLAN_LIMITS[org.plan].max_members
+    members = int(
+        db.scalar(select(func.count()).select_from(Membership).where(Membership.org_id == org.id)) or 0
+    )
+    if members + 1 > limit:
+        raise PlanLimitExceeded(
+            f"{org.name} has reached the {limit:,} members its {org.plan} plan allows. Ask an owner to"
+            " upgrade the plan or remove a member, then accept the invitation again.",
+            details={"limit": limit, "current": members, "requested": 1, "resource": "members"},
+        )
+
+
 def accept_invitation(db: Session, user: User, token: str, *, actor: Actor) -> Organization:
     invitation = _open_invitation_by_token(db, token)
     if invitation.email != user.email:
@@ -337,12 +385,14 @@ def accept_invitation(db: Session, user: User, token: str, *, actor: Actor) -> O
     if user.email_verified_at is None:
         raise EmailNotVerified("Confirm your email address before joining an organization.")
     set_context(db, get_context(db).with_org(invitation.org_id))
+    lock_org(db, invitation.org_id)
     org = db.get(Organization, invitation.org_id)
     if org is None:
         raise NotFound("This invitation is invalid or has expired.")
-    invitation.accepted_at = datetime.now(UTC)
     if db.get(Membership, (org.id, user.id)) is None:
+        _check_member_seat(db, org)
         db.add(Membership(org_id=org.id, user_id=user.id, role=invitation.role))
+    invitation.accepted_at = datetime.now(UTC)
     audit.record(
         db,
         actor,

@@ -80,7 +80,8 @@ def signup(browser: Browser, email: str, name: str = "Test User") -> Browser:
     assert response.status_code == 202, response.text
     run_jobs()
     token = token_from(last_email(email))
-    assert browser.client.post("/api/v1/auth/verify-email", json={"token": token}).status_code == 200
+    verified = browser.client.post("/api/v1/auth/verify-email", json={"token": token, "password": PASSWORD})
+    assert verified.status_code == 200, verified.text
     browser.login(email)
     return browser
 

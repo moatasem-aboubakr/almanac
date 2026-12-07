@@ -42,6 +42,8 @@ from almanac.services import audit
 from almanac.services.access import OrgAccess, Permission
 
 EXPORTS_PER_ORG = ratelimit.Limit("export-org", 10, timedelta(hours=1))
+# Also per user, so creating more organizations does not multiply what one account can export.
+EXPORTS_PER_USER = ratelimit.Limit("export-user", 20, timedelta(hours=1))
 _BATCH = 2_000
 
 
@@ -55,6 +57,8 @@ def start(db: Session, access: OrgAccess) -> ExportInfo:
     """Authorize and record an export; the archive itself is produced by :func:`stream_archive`."""
     access.require(Permission.MANAGE_SETTINGS)
     ratelimit.hit(db, EXPORTS_PER_ORG, str(access.org.id))
+    caller = access.user.id if access.user is not None else access.actor.api_key_id
+    ratelimit.hit(db, EXPORTS_PER_USER, str(caller))
     audit.record(
         db,
         access.actor,
