@@ -27,11 +27,24 @@ Working state for the Almanac build. Updated at each milestone.
 | Research and project selection | done: docs/research/PROJECT_SELECTION.md |
 | Product and architecture docs | done: PRD, ARCHITECTURE, DATA_MODEL, ENGINE_SPEC, API, DESIGN_SYSTEM, ADRs |
 | Platform core (schema, RLS, auth, orgs, jobs) | done, 31 API tests passing (commit 73c3350) |
-| ML phase A (engine core, data layer) | workflow wf_066237fd-e7b running |
+| ML phase A (engine core, data layer) | done and reviewed (5 bugs fixed by reviewers); commit 0ed3d63 |
+| Runs/forecast API, worker execution, SKU/recommendation/overview/monitoring endpoints | done, commit d03647b (7 end-to-end run tests) |
 | Feature wave 1 (ingestion, billing/export, frontend, devops) | workflow wf_fa6ce2d5-8a1 running |
-| Runs/forecast API + SKU endpoints + monitoring | next, after ML phase A |
-| ML phase B (LightGBM, VN1 protocol, foundation models, VN2 replay, Online Retail ablations) | pending |
+| ML phase B (LightGBM + VN1 selection, foundation models, calibration + Online Retail, VN2) | workflow wf_ffbcc3af-71c running (light compute) |
 | Security review, bug hunt, E2E, performance, reports, publish | pending |
+
+## Compute constraint (user instruction, 2026-12-07)
+
+Do not run heavily on this laptop. Kaggle was offered but no API token exists; the user chose smaller local
+runs: VN1 development on a fixed stratified 2,500-series subsample (research/common.py), `nice -n 15`,
+single-threaded BLAS/OpenMP, at most two experiment agents at a time.
+
+## Open items carried from reviews
+
+- Coverage validation must be strictly out of sample (pool origins overlap test weeks) - phase B.
+- Scale floor 0.1 gives heavy tails for intermittent series - phase B.
+- Zero ties inflate quantile hit rates - phase B.
+- Online Retail netting looks ahead; backtests must re-clean per origin - phase B.
 
 ## Key decisions so far
 
