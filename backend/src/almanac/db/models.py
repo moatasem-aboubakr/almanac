@@ -491,6 +491,8 @@ class Recommendation(Base):
     cover_demand_mean: Mapped[float] = mapped_column(Float, nullable=False)
     cover_demand_target: Mapped[float] = mapped_column(Float, nullable=False)
     stockout_probability: Mapped[float] = mapped_column(Float, nullable=False)
+    stockout_probability_without_order: Mapped[float] = mapped_column(Float, nullable=False)
+    stockout_probability_before_arrival: Mapped[float] = mapped_column(Float, nullable=False)
     expected_fill_rate: Mapped[float] = mapped_column(Float, nullable=False)
     lead_time_weeks: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     review_period_weeks: Mapped[int] = mapped_column(SmallInteger, nullable=False)

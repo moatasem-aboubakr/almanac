@@ -258,7 +258,7 @@ function OverviewBody({
                     <th scope="col" className="num">
                       Order
                     </th>
-                    <th scope="col">Risk with this order</th>
+                    <th scope="col">Risk without an order</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -269,8 +269,8 @@ function OverviewBody({
                       </th>
                       <td>{rec.name ?? "–"}</td>
                       <td className="num">{formatNumber(rec.order_qty)} units</td>
-                      <td className={`risk--${riskLevel(rec.stockout_probability)}`}>
-                        {riskText(rec.stockout_probability)}
+                      <td className={`risk--${riskLevel(rec.stockout_probability_without_order)}`}>
+                        {riskText(rec.stockout_probability_without_order)}
                       </td>
                     </tr>
                   ))}

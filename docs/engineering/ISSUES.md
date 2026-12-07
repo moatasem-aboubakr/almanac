@@ -19,7 +19,7 @@ register holds functional, data-science and usability issues.
 | ML-2 | Coverage validation partly in sample (pool origins overlap test weeks) | Medium | engine/calibration | engine review | confirmed |
 | ML-3 | Zero ties counted as quantile hits in coverage | Low | engine/calibration | engine review | confirmed |
 | ML-4 | Online Retail backtests used returns made after the origin (netting looks ahead) | Medium | research | data review | confirmed |
-| PROD-1 | "Risk with this order" is the same 5% for every SKU (orders are sized to the target), so urgency ranking carries no information; risk without an order is the useful signal | Medium | engine/inventory, insights, UI | manual UI inspection | confirmed |
+| PROD-1 | "Risk with this order" is the same 5% for every SKU (orders are sized to the target), so urgency ranking carries no information; risk without an order is the useful signal | Medium | engine/inventory, insights, UI | manual UI inspection | verified |
 | UI-1 | Server email validation messages are raw library text | Low | api | manual UI inspection | verified |
 | UI-2 | Check-email page puts the address in the URL query string (browser history) | Low | frontend | manual UI inspection | verified |
 | UI-3 | Verify-email success page keeps the heading "Confirm your email" | Low | frontend | manual UI inspection | fixed |

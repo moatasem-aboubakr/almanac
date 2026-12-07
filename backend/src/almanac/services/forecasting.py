@@ -305,6 +305,8 @@ def _insert_recommendations(
                 cover_demand_mean=float(record["cover_demand_mean"]),
                 cover_demand_target=float(record["cover_demand_target"]),
                 stockout_probability=float(record["stockout_probability"]),
+                stockout_probability_without_order=float(record["stockout_probability_without_order"]),
+                stockout_probability_before_arrival=float(record["stockout_probability_before_arrival"]),
                 expected_fill_rate=float(record["expected_fill_rate"]),
                 lead_time_weeks=int(record["lead_time"]),
                 review_period_weeks=int(record["review_period"]),

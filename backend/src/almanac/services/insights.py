@@ -13,7 +13,6 @@ import numpy as np
 import pandas as pd
 from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.orm import Session
-from sqlalchemy.sql import Select
 
 from almanac.db.models import DemandDaily, ForecastRun, ForecastValue, Recommendation, RunSeries, Sku, Upload
 from almanac.errors import InvalidInput, NotFound
@@ -22,9 +21,9 @@ from almanac.services.runs import active
 
 HISTORY_WEEKS = 156
 URGENCY_SORT = "urgency"
-AT_RISK_SHARE = 0.05
-"""A SKU is at risk when the stock expected on the shelf when a new order could arrive is under 5% of the
-demand that order must cover: it is likely to run out before replenishment is possible."""
+AT_RISK_PROBABILITY = 0.5
+"""A SKU is at risk when it more likely than not runs out before an order placed now could arrive, a risk
+that ordering today cannot remove."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,7 +104,7 @@ def list_skus(
         .group_by(DemandDaily.sku_id)
         .subquery()
     )
-    query: Select[Any] = (
+    query = (
         select(
             Sku.code,
             Sku.name,
@@ -116,6 +115,7 @@ def list_skus(
             RunSeries.demand_class,
             Recommendation.order_qty,
             Recommendation.stockout_probability,
+            Recommendation.stockout_probability_without_order,
             weekly_mean.c.mean,
         )
         .select_from(Sku)
@@ -136,7 +136,7 @@ def list_skus(
     orders: dict[str, list[Any]] = {
         "code": [Sku.code],
         "demand": [weekly_mean.c.mean.desc().nulls_last(), Sku.code],
-        "risk": [Recommendation.stockout_probability.desc().nulls_last(), Sku.code],
+        "risk": [Recommendation.stockout_probability_without_order.desc().nulls_last(), Sku.code],
     }
     order = orders.get(sort)
     if order is None:
@@ -154,6 +154,7 @@ def list_skus(
             "weekly_mean_13w": round(float(r["mean"] or 0), 3),
             "order_qty": float(r["order_qty"]) if r["order_qty"] is not None else None,
             "stockout_probability": r["stockout_probability"],
+            "stockout_probability_without_order": r["stockout_probability_without_order"],
         }
         for r in rows
     ]
@@ -246,6 +247,8 @@ def _recommendation_dict(rec: Recommendation, sku: Sku, series: RunSeries | None
         "cover_demand_mean": rec.cover_demand_mean,
         "cover_demand_target": rec.cover_demand_target,
         "stockout_probability": rec.stockout_probability,
+        "stockout_probability_without_order": rec.stockout_probability_without_order,
+        "stockout_probability_before_arrival": rec.stockout_probability_before_arrival,
         "expected_fill_rate": rec.expected_fill_rate,
         "lead_time_weeks": rec.lead_time_weeks,
         "review_period_weeks": rec.review_period_weeks,
@@ -287,7 +290,12 @@ def recommendations(
         pattern = _contains_pattern(search)
         query = query.where(or_(Sku.code.ilike(pattern, escape="\\"), Sku.name.ilike(pattern, escape="\\")))
     orders: dict[str, list[Any]] = {
-        URGENCY_SORT: [Recommendation.stockout_probability.desc(), Recommendation.order_qty.desc(), Sku.code],
+        URGENCY_SORT: [
+            Recommendation.stockout_probability_without_order.desc(),
+            Recommendation.stockout_probability_before_arrival.desc(),
+            Recommendation.order_qty.desc(),
+            Sku.code,
+        ],
         "value": [Recommendation.order_value.desc().nulls_last(), Sku.code],
         "code": [Sku.code],
     }
@@ -379,10 +387,7 @@ def overview(db: Session, access: OrgAccess) -> dict[str, Any]:
     summary = db.execute(
         select(
             func.count().filter(Recommendation.order_qty > 0),
-            func.count().filter(
-                Recommendation.projected_on_hand_at_arrival
-                <= AT_RISK_SHARE * Recommendation.cover_demand_mean
-            ),
+            func.count().filter(Recommendation.stockout_probability_before_arrival >= AT_RISK_PROBABILITY),
             func.coalesce(func.sum(Recommendation.order_value).filter(Recommendation.order_qty > 0), 0),
         ).where(Recommendation.run_id == run.id)
     ).one()

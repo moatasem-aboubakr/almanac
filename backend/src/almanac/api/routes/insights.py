@@ -30,6 +30,8 @@ RECOMMENDATION_EXPORT_COLUMNS = (
     "cover_demand_mean",
     "cover_demand_target",
     "stockout_probability",
+    "stockout_probability_without_order",
+    "stockout_probability_before_arrival",
     "expected_fill_rate",
     "lead_time_weeks",
     "review_period_weeks",

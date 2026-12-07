@@ -271,6 +271,8 @@ export interface SkuRow {
   last_sale?: ISODate | null;
   order_qty: number | null;
   stockout_probability: number | null;
+  /** Chance of running out in the cover window if nothing is ordered now; ranks urgency. */
+  stockout_probability_without_order: number | null;
 }
 
 export interface SkuListQuery {
@@ -328,6 +330,10 @@ export interface Recommendation {
   cover_demand_mean: number;
   cover_demand_target: number;
   stockout_probability: number;
+  /** Chance of running out in the cover window if nothing is ordered now; ranks urgency. */
+  stockout_probability_without_order: number;
+  /** Chance of running out before an order placed now can arrive; ordering cannot change it. */
+  stockout_probability_before_arrival: number;
   expected_fill_rate: number;
   lead_time_weeks: number;
   review_period_weeks: number;

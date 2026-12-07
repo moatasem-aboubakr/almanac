@@ -120,8 +120,10 @@ coverage is the out-of-sample share of actuals inside the 80% and 90% intervals 
 | `GET /orgs/{slug}/monitoring` | accuracy of the active run on weeks observed since it was made: totals, per-week series, coverage, and per-SKU alerts |
 
 Recommendation row: `{sku, name, demand_class, model, order_qty, order_value, on_hand, on_order,
-inventory_position, cover_demand_mean, cover_demand_target, stockout_probability, expected_fill_rate,
-lead_time_weeks, review_period_weeks, target_quantile}`.
+inventory_position, cover_demand_mean, cover_demand_target, stockout_probability,
+stockout_probability_without_order, stockout_probability_before_arrival, expected_fill_rate,
+lead_time_weeks, review_period_weeks, target_quantile}`. Urgency sorts by the risk without an order: orders
+are sized to the service level, so the risk with the order is about the same for every SKU.
 
 CSV exports neutralize spreadsheet formulas: any cell starting with `=`, `+`, `-`, `@`, tab or carriage
 return is prefixed with a single quote.

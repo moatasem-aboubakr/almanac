@@ -124,6 +124,8 @@ def _seed(admin_engine: Engine, org_id: uuid.UUID, prefix: str, *, active_run: b
                     cover_demand_mean=20.0,
                     cover_demand_target=27.0,
                     stockout_probability=0.4,
+                    stockout_probability_without_order=0.6,
+                    stockout_probability_before_arrival=0.1,
                     expected_fill_rate=0.9,
                     lead_time_weeks=2,
                     review_period_weeks=1,

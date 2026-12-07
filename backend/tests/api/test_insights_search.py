@@ -36,6 +36,8 @@ def _seed(admin_engine: Engine, org_id: uuid.UUID) -> None:
                 cover_demand_mean=1.0,
                 cover_demand_target=1.0,
                 stockout_probability=0.5,
+                stockout_probability_without_order=0.6,
+                stockout_probability_before_arrival=0.1,
                 expected_fill_rate=0.9,
                 lead_time_weeks=1,
                 review_period_weeks=1,

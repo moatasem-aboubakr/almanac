@@ -69,8 +69,13 @@ export function explain(rec: Recommendation): Explanation {
     if (packs.length) reasons.push(`The quantity is rounded up to ${packs.join(" and ")}.`);
   }
   reasons.push(
-    `With this order there is a ${riskText(rec.stockout_probability)} before the following order arrives, and about ${formatPercent(rec.expected_fill_rate)} of demand is expected to be met from stock.`,
+    `Without a new order there is a ${riskText(rec.stockout_probability_without_order)} before the following order arrives; with this order, a ${riskText(rec.stockout_probability)}, and about ${formatPercent(rec.expected_fill_rate)} of demand is expected to be met from stock.`,
   );
+  if (rec.stockout_probability_before_arrival >= 0.05) {
+    reasons.push(
+      `There is a ${riskText(rec.stockout_probability_before_arrival)} before this order can arrive; ordering now cannot change that, so consider expediting stock already on order.`,
+    );
+  }
 
   const rows = [
     { label: "On hand", value: units(rec.on_hand) },

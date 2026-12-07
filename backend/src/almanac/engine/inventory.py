@@ -35,6 +35,8 @@ RECOMMENDATION_COLUMNS: tuple[str, ...] = (
     "cover_demand_mean",
     "cover_demand_target",
     "stockout_probability",
+    "stockout_probability_without_order",
+    "stockout_probability_before_arrival",
     "expected_fill_rate",
     "expected_end_inventory",
     "on_hand",
@@ -133,7 +135,7 @@ def _recommend_one(
     tau = position.target_quantile
     cover = demand[:, lead:].sum(axis=1)
 
-    _, stock = _simulate(demand, position.on_hand, arrivals, lost_sales=position.lost_sales)
+    unmet_without, stock = _simulate(demand, position.on_hand, arrivals, lost_sales=position.lost_sales)
     before_arrival = stock[:, lead - 1] if lead > 0 else np.full(len(demand), position.on_hand)
     on_hand_at_arrival = np.maximum(before_arrival + arrivals[lead], 0.0)
     inventory_position = position.on_hand + sum(quantity for _, quantity in position.on_order)
@@ -174,6 +176,15 @@ def _recommend_one(
         "cover_demand_mean": mean_cover,
         "cover_demand_target": _quantile(cover, tau),
         "stockout_probability": float((window_unmet > stockout_tolerance).mean()),
+        # Urgency: the same risk if nothing is ordered now. Orders are sized to the target, so the risk
+        # with the order is close to 1 - target for every SKU and cannot rank them.
+        "stockout_probability_without_order": float(
+            (unmet_without[:, lead:].sum(axis=1) > stockout_tolerance).mean()
+        ),
+        # Risk that no order placed now can remove: running out before it can arrive.
+        "stockout_probability_before_arrival": float(
+            (unmet_without[:, :lead].sum(axis=1) > stockout_tolerance).mean() if lead > 0 else 0.0
+        ),
         "expected_fill_rate": 1.0 - float(window_unmet.mean()) / mean_cover if mean_cover > 0 else 1.0,
         "expected_end_inventory": float(np.maximum(stock[:, -1], 0.0).mean()),
         "on_hand": position.on_hand,

@@ -88,7 +88,7 @@ export function RecommendationTable({ rows, sort, onSort, currency, skuHref }: R
             Lead time
           </th>
           <SortHeader
-            label="Risk with this order"
+            label="Risk without an order"
             direction="descending"
             active={sort === "urgency"}
             onSort={() => onSort("urgency")}
@@ -114,8 +114,8 @@ export function RecommendationTable({ rows, sort, onSort, currency, skuHref }: R
                 <td className="num">{formatCurrency(rec.order_value, currency)}</td>
                 <td className="num">{formatNumber(rec.inventory_position)}</td>
                 <td className="num">{rec.lead_time_weeks} wk</td>
-                <td className={`risk--${riskLevel(rec.stockout_probability)}`}>
-                  {riskText(rec.stockout_probability)}
+                <td className={`risk--${riskLevel(rec.stockout_probability_without_order)}`}>
+                  {riskText(rec.stockout_probability_without_order)}
                 </td>
                 <td>
                   <button

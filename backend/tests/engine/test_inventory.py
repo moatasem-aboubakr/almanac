@@ -195,6 +195,33 @@ def test_no_order_when_stock_covers_every_path(
     assert row["stockout_probability"] == 0.0
 
 
+@settings(max_examples=80, deadline=None)
+@given(path_arrays, positions)
+def test_ordering_never_raises_the_stockout_risk(paths: np.ndarray, position: StockPosition) -> None:
+    row = one(paths, position)
+    assert 0.0 <= row["stockout_probability"] <= row["stockout_probability_without_order"] <= 1.0
+    assert 0.0 <= row["stockout_probability_before_arrival"] <= 1.0
+
+
+def test_risk_without_an_order_ranks_urgency() -> None:
+    empty = StockPosition("empty", on_hand=0.0, lead_time=1, review_period=1, service_level=0.9)
+    stocked = StockPosition("stocked", on_hand=8.0, lead_time=1, review_period=1, service_level=0.9)
+    empty_row, stocked_row = one(flat(3.0), empty), one(flat(3.0), stocked)
+    # Both orders are sized to the target, so the risk with the order is the same (zero on flat paths);
+    # without an order, the empty SKU runs out for certain and the stocked one does not.
+    assert empty_row["stockout_probability"] == stocked_row["stockout_probability"] == 0.0
+    assert empty_row["stockout_probability_without_order"] == 1.0
+    assert stocked_row["stockout_probability_without_order"] == 0.0
+    assert empty_row["stockout_probability_before_arrival"] == 1.0
+    assert stocked_row["stockout_probability_before_arrival"] == 0.0
+
+
+def test_no_risk_before_arrival_without_lead_time() -> None:
+    row = one(flat(3.0), StockPosition("a", on_hand=0.0, lead_time=0, review_period=2))
+    assert row["stockout_probability_before_arrival"] == 0.0
+    assert row["stockout_probability_without_order"] == 1.0
+
+
 def test_replay_lost_sales_and_backorders() -> None:
     demand = [2.0, 3.0, 6.0, 1.0]
     seen: list[tuple[int, float]] = []

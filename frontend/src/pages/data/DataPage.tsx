@@ -245,7 +245,7 @@ function Catalogue() {
                     Suggested order
                   </th>
                   <SortHeader
-                    label="Risk"
+                    label="Risk without an order"
                     direction="descending"
                     active={sort === "risk"}
                     onSort={() => sortBy("risk")}
@@ -267,12 +267,14 @@ function Catalogue() {
                     <td className="num">{sku.order_qty === null ? "–" : formatNumber(sku.order_qty)}</td>
                     <td
                       className={
-                        sku.stockout_probability === null
+                        sku.stockout_probability_without_order === null
                           ? undefined
-                          : `risk--${riskLevel(sku.stockout_probability)}`
+                          : `risk--${riskLevel(sku.stockout_probability_without_order)}`
                       }
                     >
-                      {sku.stockout_probability === null ? "–" : riskText(sku.stockout_probability)}
+                      {sku.stockout_probability_without_order === null
+                        ? "–"
+                        : riskText(sku.stockout_probability_without_order)}
                     </td>
                   </tr>
                 ))}

@@ -124,8 +124,10 @@ def test_run_end_to_end_produces_forecasts_and_recommendations(app: FastAPI, adm
     recs = browser.get(f"/api/v1/orgs/{slug}/recommendations?filter=all").json()
     assert recs["total"] == 12
     assert recs["run_id"] == run_id
-    probabilities = [r["stockout_probability"] for r in recs["items"]]
-    assert probabilities == sorted(probabilities, reverse=True)
+    urgency = [r["stockout_probability_without_order"] for r in recs["items"]]
+    assert urgency == sorted(urgency, reverse=True)
+    for row in recs["items"]:
+        assert row["stockout_probability"] <= row["stockout_probability_without_order"]
 
     overview = browser.get(f"/api/v1/orgs/{slug}/overview").json()
     assert overview["has_data"] is True
