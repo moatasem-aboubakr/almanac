@@ -1,0 +1,104 @@
+:root {
+  color-scheme: light dark;
+
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+
+  --text-caption: 12px;
+  --text-small: 13px;
+  --text-body: 14px;
+  --text-emphasis: 16px;
+  --text-h2: 20px;
+  --text-h1: 24px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  --radius-control: 6px;
+  --radius-panel: 8px;
+
+  --gray-0: #ffffff;
+  --gray-50: #f6f7f9;
+  --gray-100: #eceef2;
+  --gray-200: #dde1e7;
+  --gray-300: #c4cbd4;
+  --gray-400: #949eab;
+  --gray-500: #6a7482;
+  --gray-600: #515a67;
+  --gray-700: #3a414b;
+  --gray-800: #22272e;
+  --gray-900: #111418;
+
+  --accent: #1f5fbf;
+  --accent-strong: #184c99;
+  --on-accent: #ffffff;
+  --accent-band-1: rgb(31 95 191 / 0.22);
+  --accent-band-2: rgb(31 95 191 / 0.12);
+  --accent-subtle: rgb(31 95 191 / 0.08);
+  --danger: #b42318;
+  --danger-subtle: rgb(180 35 24 / 0.08);
+  --warning: #a15c07;
+  --warning-subtle: rgb(161 92 7 / 0.1);
+  --success: #1a7f37;
+
+  --surface: var(--gray-0);
+  --surface-sunken: var(--gray-50);
+  --border: var(--gray-200);
+  --border-strong: var(--gray-400);
+  --text: var(--gray-900);
+  --text-muted: var(--gray-600);
+  --chart-history: var(--gray-500);
+  --chart-grid: var(--gray-100);
+
+  --nav-width: 232px;
+  --content-max: 1280px;
+  --row-height: 40px;
+  --control-height: 32px;
+  --transition: 150ms ease-out;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --gray-0: #111418;
+    --gray-50: #171b20;
+    --gray-100: #1f242b;
+    --gray-200: #2c323b;
+    --gray-300: #3c434e;
+    --gray-400: #6b7583;
+    --gray-500: #8d97a5;
+    --gray-600: #aab3bf;
+    --gray-700: #c7cdd6;
+    --gray-800: #e2e6eb;
+    --gray-900: #f3f5f7;
+
+    --accent: #6ea0ec;
+    --accent-strong: #93b9f2;
+    --on-accent: #0b1a33;
+    --accent-band-1: rgb(110 160 236 / 0.3);
+    --accent-band-2: rgb(110 160 236 / 0.15);
+    --accent-subtle: rgb(110 160 236 / 0.12);
+    --danger: #f2796e;
+    --danger-subtle: rgb(242 121 110 / 0.12);
+    --warning: #e0a245;
+    --warning-subtle: rgb(224 162 69 / 0.12);
+    --success: #4cc06c;
+    --chart-history: var(--gray-400);
+  }
+}
+
+@media (pointer: coarse) {
+  :root {
+    --control-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --transition: 0ms linear;
+  }
+}
