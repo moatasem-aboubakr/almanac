@@ -29,9 +29,12 @@ Working state for the Almanac build. Updated at each milestone.
 | Platform core (schema, RLS, auth, orgs, jobs) | done, 31 API tests passing (commit 73c3350) |
 | ML phase A (engine core, data layer) | done and reviewed (5 bugs fixed by reviewers); commit 0ed3d63 |
 | Runs/forecast API, worker execution, SKU/recommendation/overview/monitoring endpoints | done, commit d03647b (7 end-to-end run tests) |
-| Feature wave 1 (ingestion, billing/export, frontend, devops) | workflow wf_fa6ce2d5-8a1 running |
+| Feature wave 1 (ingestion, billing/export, frontend, devops) | done, committed (88ba8ce..3541d55) |
+| Manual UI review | done; 5 UI fixes committed (daadef0); ML-1, PROD-1 open in ISSUES.md |
+| Security review (6 dimensions, adversarial verify) | done: 35 confirmed (5 high incl. 1 duplicate), 1 refuted; findings in scratchpad/secreview/findings.json |
+| Security fixes | workflow wf_2d7a695e-e69 running (auth, org/billing, input/config); then wire #18 into account deletion; residuals #5 #11 #21 #23 to document |
 | ML phase B (LightGBM + VN1 selection, foundation models, calibration + Online Retail, VN2) | workflow wf_ffbcc3af-71c running (light compute) |
-| Security review, bug hunt, E2E, performance, reports, publish | pending |
+| Bug hunt, E2E (Playwright incl. mobile viewports), performance, PROD-1 (risk without order), reports, publish | pending |
 
 ## Compute constraint (user instruction, 2026-12-07)
 
