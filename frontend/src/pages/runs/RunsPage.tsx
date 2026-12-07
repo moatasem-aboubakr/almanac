@@ -9,7 +9,7 @@ import { EmptyState, QueryError, SkeletonRows } from "../../components/Feedback"
 import { PageHeader } from "../../components/PageHeader";
 import { Pagination } from "../../components/Pagination";
 import { Progress, StatusLabel } from "../../components/Status";
-import { formatDate, formatDateTime, formatInteger, formatPercent } from "../../lib/format";
+import { formatDateTime, formatInteger, formatPercent, formatWeekEnd } from "../../lib/format";
 import { StartRunButton } from "./StartRun";
 
 export function duration(run: Run): string {
@@ -108,7 +108,7 @@ export function RunsPage() {
                         )}
                       </td>
                       <td className="num">{formatInteger(run.n_series)}</td>
-                      <td>{formatDate(run.data_end)}</td>
+                      <td>{formatWeekEnd(run.data_end)}</td>
                       <td>{skillText(run.summary?.skill)}</td>
                       <td className="num">{duration(run)}</td>
                     </tr>

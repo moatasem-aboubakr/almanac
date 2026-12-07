@@ -18,6 +18,7 @@ import {
   metricLabel,
   modelLabel,
   formatWeeks,
+  formatWeekEnd,
 } from "../../lib/format";
 import { Explanation } from "./RecommendationTable";
 
@@ -69,7 +70,7 @@ export function SkuDetail() {
                   title="Weekly demand and forecast"
                   description={
                     sku.data.forecast
-                      ? `Forecast made from sales through ${formatDate(sku.data.forecast.origin)}. The bands hold 50% and 90% of likely outcomes.`
+                      ? `Forecast made from complete weeks of sales through ${formatWeekEnd(sku.data.forecast.origin)}. The bands hold 50% and 90% of likely outcomes.`
                       : "No forecast for this SKU yet. Start a forecast run to see the weeks ahead."
                   }
                   input={input}

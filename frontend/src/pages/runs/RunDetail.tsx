@@ -25,6 +25,7 @@ import {
   modelLabel,
   formatInterval,
   formatWeeks,
+  formatWeekEnd,
 } from "../../lib/format";
 import { ALL, calibrationPoints, classRows, modelRows, RECIPE, sumCoverageRows } from "./reportModel";
 import { duration, skillText } from "./RunsPage";
@@ -224,7 +225,9 @@ function RunBody({ run }: { run: Run }) {
           <div className="figure">
             <span className="figure__label">SKUs forecast</span>
             <span className="figure__value">{formatInteger(run.n_series)}</span>
-            <span className="figure__note">from sales through {formatDate(run.data_end)}</span>
+            <span className="figure__note">
+              from complete weeks of sales through {formatWeekEnd(run.data_end)}
+            </span>
           </div>
         </div>
       ) : null}

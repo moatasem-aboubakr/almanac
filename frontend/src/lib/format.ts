@@ -81,6 +81,15 @@ export function formatDate(value: string | null | undefined): string {
   return value ? dateFormat.format(parseDate(value)) : DASH;
 }
 
+/** The Sunday that ends the week starting on `monday`: forecasts use whole weeks, so a run whose last
+ * week starts on Monday 28 Nov used sales through Sunday 4 Dec. */
+export function formatWeekEnd(monday: string | null | undefined): string {
+  if (!monday) return DASH;
+  const end = parseDate(monday);
+  end.setUTCDate(end.getUTCDate() + 6);
+  return dateFormat.format(end);
+}
+
 export function formatShortDate(value: string): string {
   return shortDateFormat.format(parseDate(value));
 }

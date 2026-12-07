@@ -25,4 +25,5 @@ register holds functional, data-science and usability issues.
 | UI-3 | Verify-email success page keeps the heading "Confirm your email" | Low | frontend | manual UI inspection | fixed |
 | UI-4 | Negative confidence intervals render as "(-38.8–-2.36)" | Low | frontend | manual UI inspection | fixed |
 | UI-5 | Pluralization: "1 weeks", "In those 1 week" | Low | frontend | manual UI inspection | fixed |
-| PERF-1 | Replenishment table took about 4 s to appear on the demo (150 SKUs) under machine load | To measure | api/insights | manual UI inspection | identified |
+| PERF-1 | Replenishment table took about 4 s to appear on the demo (150 SKUs) under machine load | Low | api/insights | manual UI inspection | not reproduced (p50 4-16 ms in the benchmark); the overview, the slowest endpoint, was sped up |
+| UI-6 | Forecast pages said "sales through" the Monday of the last whole week instead of its Sunday | Low | frontend | e2e review | verified |

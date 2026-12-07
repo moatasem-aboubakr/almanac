@@ -18,6 +18,7 @@ import {
   formatNumber,
   formatPercent,
   modelLabel,
+  formatWeekEnd,
 } from "../../lib/format";
 import { riskLevel, riskText } from "../../lib/recommendation";
 
@@ -199,7 +200,7 @@ function OverviewBody({
                 <dt>Made</dt>
                 <dd>{formatDateTime(run.finished_at)}</dd>
                 <dt>From sales through</dt>
-                <dd>{formatDate(run.data_end)}</dd>
+                <dd>{formatWeekEnd(run.data_end)}</dd>
                 <dt>SKUs forecast</dt>
                 <dd>{formatInteger(run.n_series)}</dd>
               </dl>
