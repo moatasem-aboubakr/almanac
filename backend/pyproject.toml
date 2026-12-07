@@ -84,7 +84,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S105", "S106", "S311", "PLR0915", "PLR0912", "N802"]
+"tests/**" = ["S105", "S106", "S311", "PLR0915", "PLR0912", "N802", "PLC0415", "E501"]  # fixtures import after configuring the environment; long SQL literals
 "migrations/**" = ["E501", "N999"]
 "src/almanac/cli.py" = ["PLC0415"]
 "src/almanac/api/routes/**" = ["PLR0917"]  # FastAPI routes receive their dependencies as parameters  # commands import their dependencies lazily to start fast

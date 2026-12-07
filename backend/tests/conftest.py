@@ -100,19 +100,21 @@ def configured(database: Database, tmp_path_factory: pytest.TempPathFactory) -> 
 
 
 @pytest.fixture
-def clean_db(configured: Database) -> Iterator[Database]:
+def clean_db(configured: Database) -> Database:
     """Empty every table (as the owner) before the test; the schema stays."""
     admin = create_engine(configured.admin_url, isolation_level="AUTOCOMMIT")
     with admin.connect() as connection:
         tables = connection.execute(
-            text("SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'alembic_version'")
+            text(
+                "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'alembic_version'"
+            )
         ).scalars()
         connection.execute(text(f"TRUNCATE {', '.join(tables)} RESTART IDENTITY CASCADE"))
     admin.dispose()
     from almanac.mail import _console
 
     _console.outbox.clear()
-    yield configured
+    return configured
 
 
 @pytest.fixture

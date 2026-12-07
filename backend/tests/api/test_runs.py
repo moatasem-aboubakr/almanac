@@ -25,7 +25,9 @@ def seed_demand(admin_engine: Engine, slug: str, n_skus: int = 12, seed: int = 0
     rng = np.random.default_rng(seed)
     end = START + timedelta(weeks=WEEKS) - timedelta(days=1)
     with admin_engine.begin() as connection:  # type: ignore[attr-defined]
-        org_id = connection.execute(text("SELECT id FROM organizations WHERE slug = :s"), {"s": slug}).scalar_one()
+        org_id = connection.execute(
+            text("SELECT id FROM organizations WHERE slug = :s"), {"s": slug}
+        ).scalar_one()
         upload_id = uuid.uuid4()
         connection.execute(
             text(
@@ -41,7 +43,13 @@ def seed_demand(admin_engine: Engine, slug: str, n_skus: int = 12, seed: int = 0
                     "INSERT INTO skus (id, org_id, code, name, unit_cost, lead_time_weeks, on_hand, on_order, moq,"
                     " pack_size, is_active) VALUES (:id, :org, :code, :name, 4.5, 2, :on_hand, 0, 0, 1, true)"
                 ),
-                {"id": sku_id, "org": org_id, "code": f"SKU-{i:03d}", "name": f"Item {i}", "on_hand": 5 * (i % 3)},
+                {
+                    "id": sku_id,
+                    "org": org_id,
+                    "code": f"SKU-{i:03d}",
+                    "name": f"Item {i}",
+                    "on_hand": 5 * (i % 3),
+                },
             )
             rate = 0.3 + 3 * (i / n_skus)  # from intermittent to smooth
             days = [START + timedelta(days=d) for d in range(WEEKS * 7) if rng.random() < 0.5]
@@ -60,7 +68,9 @@ def seed_demand(admin_engine: Engine, slug: str, n_skus: int = 12, seed: int = 0
             )
 
 
-def _org_with_data(app: FastAPI, admin_engine: Engine, email: str = "planner@example.com") -> tuple[Browser, str]:
+def _org_with_data(
+    app: FastAPI, admin_engine: Engine, email: str = "planner@example.com"
+) -> tuple[Browser, str]:
     browser = signup(new_browser(app), email)
     slug = create_org(browser, "Corner Shop")
     seed_demand(admin_engine, slug)
@@ -177,11 +187,15 @@ def test_results_are_isolated_between_tenants(app: FastAPI, admin_engine: Engine
 def test_free_plan_limits_runs_per_month(app: FastAPI, admin_engine: Engine) -> None:
     browser, slug = _org_with_data(app, admin_engine)
     with admin_engine.begin() as connection:  # type: ignore[attr-defined]
-        org_id = connection.execute(text("SELECT id FROM organizations WHERE slug = :s"), {"s": slug}).scalar_one()
+        org_id = connection.execute(
+            text("SELECT id FROM organizations WHERE slug = :s"), {"s": slug}
+        ).scalar_one()
         for _ in range(10):
             connection.execute(
-                text("INSERT INTO forecast_runs (id, org_id, status, progress, config, is_active, cancel_requested)"
-                     " VALUES (:id, :org, 'failed', 0, '{}', false, false)"),
+                text(
+                    "INSERT INTO forecast_runs (id, org_id, status, progress, config, is_active, cancel_requested)"
+                    " VALUES (:id, :org, 'failed', 0, '{}', false, false)"
+                ),
                 {"id": uuid.uuid4(), "org": org_id},
             )
     response = browser.post(f"/api/v1/orgs/{slug}/runs", json={})

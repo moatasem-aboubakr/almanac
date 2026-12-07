@@ -25,8 +25,10 @@ def _seed_skus(admin_engine: Engine, org_ids: dict[str, uuid.UUID]) -> None:
     with admin_engine.begin() as connection:  # type: ignore[attr-defined]
         for slug, org_id in org_ids.items():
             connection.execute(
-                text("INSERT INTO skus (id, org_id, code, on_hand, on_order, moq, pack_size, is_active) "
-                     "VALUES (:id, :org, :code, 0, 0, 0, 1, true)"),
+                text(
+                    "INSERT INTO skus (id, org_id, code, on_hand, on_order, moq, pack_size, is_active) "
+                    "VALUES (:id, :org, :code, 0, 0, 0, 1, true)"
+                ),
                 {"id": uuid.uuid4(), "org": org_id, "code": f"{slug}-sku"},
             )
 
@@ -59,10 +61,15 @@ def test_row_level_security_rejects_writes_into_another_tenant(app: FastAPI, adm
     _seed_skus(admin_engine, org_ids)
     alpha, beta = org_ids["alpha-goods"], org_ids["beta-supplies"]
 
-    with pytest.raises(ProgrammingError, match="row-level security"), session_scope(DbContext(org_id=alpha)) as db:
+    with (
+        pytest.raises(ProgrammingError, match="row-level security"),
+        session_scope(DbContext(org_id=alpha)) as db,
+    ):
         db.execute(
-            text("INSERT INTO skus (id, org_id, code, on_hand, on_order, moq, pack_size, is_active) "
-                 "VALUES (:id, :org, 'smuggled', 0, 0, 0, 1, true)"),
+            text(
+                "INSERT INTO skus (id, org_id, code, on_hand, on_order, moq, pack_size, is_active) "
+                "VALUES (:id, :org, 'smuggled', 0, 0, 0, 1, true)"
+            ),
             {"id": uuid.uuid4(), "org": beta},
         )
     with session_scope(DbContext(org_id=alpha)) as db:
@@ -71,7 +78,9 @@ def test_row_level_security_rejects_writes_into_another_tenant(app: FastAPI, adm
     assert updated == 0
     assert deleted == 0
     with admin_engine.connect() as connection:  # type: ignore[attr-defined]
-        assert connection.execute(text("SELECT on_hand FROM skus WHERE org_id = :b"), {"b": beta}).scalar() == 0
+        assert (
+            connection.execute(text("SELECT on_hand FROM skus WHERE org_id = :b"), {"b": beta}).scalar() == 0
+        )
 
 
 def test_application_role_cannot_bypass_policies(configured: Database) -> None:
@@ -119,7 +128,9 @@ def test_api_key_is_confined_to_its_organization(app: FastAPI) -> None:
     bob = signup(new_browser(app), "bob@example.com")
     alpha = create_org(alice, "Alpha Goods")
     beta = create_org(bob, "Beta Supplies")
-    secret = alice.post(f"/api/v1/orgs/{alpha}/api-keys", json={"name": "etl", "scope": "read"}).json()["secret"]
+    secret = alice.post(f"/api/v1/orgs/{alpha}/api-keys", json={"name": "etl", "scope": "read"}).json()[
+        "secret"
+    ]
     machine = new_browser(app).client
     headers = {"Authorization": f"Bearer {secret}"}
     assert machine.get(f"/api/v1/orgs/{alpha}", headers=headers).status_code == 200

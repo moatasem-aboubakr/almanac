@@ -42,7 +42,12 @@ def test_invitation_flow_and_roles(app: FastAPI, admin_engine: object) -> None:
     _upgrade(admin_engine, slug, "team")
     viewer = _invite_and_join(app, owner, slug, "viewer@example.com", "viewer")
     assert viewer.get(f"/api/v1/orgs/{slug}").json()["role"] == "viewer"
-    assert viewer.post(f"/api/v1/orgs/{slug}/invitations", json={"email": "z@example.com", "role": "viewer"}).status_code == 403
+    assert (
+        viewer.post(
+            f"/api/v1/orgs/{slug}/invitations", json={"email": "z@example.com", "role": "viewer"}
+        ).status_code
+        == 403
+    )
     assert viewer.get(f"/api/v1/orgs/{slug}/audit").status_code == 403
     members = owner.get(f"/api/v1/orgs/{slug}/members").json()
     assert {m["email"] for m in members} == {"owner@example.com", "viewer@example.com"}
@@ -65,7 +70,9 @@ def test_invitation_cannot_be_used_by_another_account(app: FastAPI, admin_engine
 def test_revoked_invitation_no_longer_works(app: FastAPI) -> None:
     owner = signup(new_browser(app), "owner@example.com")
     slug = create_org(owner, "Corner Shop")
-    invitation = owner.post(f"/api/v1/orgs/{slug}/invitations", json={"email": "late@example.com", "role": "viewer"})
+    invitation = owner.post(
+        f"/api/v1/orgs/{slug}/invitations", json={"email": "late@example.com", "role": "viewer"}
+    )
     run_jobs()
     token = token_from(last_email("late@example.com"))
     assert owner.delete(f"/api/v1/orgs/{slug}/invitations/{invitation.json()['id']}").status_code == 204
@@ -83,7 +90,9 @@ def test_free_plan_member_limit_counts_pending_invitations(app: FastAPI) -> None
     assert second.json()["error"]["code"] == "plan_limit"
 
 
-def test_only_owners_manage_privileged_roles_and_the_last_owner_stays(app: FastAPI, admin_engine: object) -> None:
+def test_only_owners_manage_privileged_roles_and_the_last_owner_stays(
+    app: FastAPI, admin_engine: object
+) -> None:
     owner = signup(new_browser(app), "owner@example.com")
     slug = create_org(owner, "Corner Shop")
     _upgrade(admin_engine, slug, "team")
@@ -91,11 +100,31 @@ def test_only_owners_manage_privileged_roles_and_the_last_owner_stays(app: FastA
     analyst = _invite_and_join(app, owner, slug, "analyst@example.com", "analyst")
     members = {m["email"]: m["user_id"] for m in owner.get(f"/api/v1/orgs/{slug}/members").json()}
 
-    assert admin.patch(f"/api/v1/orgs/{slug}/members/{members['analyst@example.com']}", json={"role": "viewer"}).status_code == 204
-    assert admin.patch(f"/api/v1/orgs/{slug}/members/{members['analyst@example.com']}", json={"role": "admin"}).status_code == 403
-    assert admin.patch(f"/api/v1/orgs/{slug}/members/{members['owner@example.com']}", json={"role": "viewer"}).status_code == 403
+    assert (
+        admin.patch(
+            f"/api/v1/orgs/{slug}/members/{members['analyst@example.com']}", json={"role": "viewer"}
+        ).status_code
+        == 204
+    )
+    assert (
+        admin.patch(
+            f"/api/v1/orgs/{slug}/members/{members['analyst@example.com']}", json={"role": "admin"}
+        ).status_code
+        == 403
+    )
+    assert (
+        admin.patch(
+            f"/api/v1/orgs/{slug}/members/{members['owner@example.com']}", json={"role": "viewer"}
+        ).status_code
+        == 403
+    )
     assert admin.delete(f"/api/v1/orgs/{slug}/members/{members['owner@example.com']}").status_code == 403
-    assert owner.patch(f"/api/v1/orgs/{slug}/members/{members['owner@example.com']}", json={"role": "admin"}).status_code == 409
+    assert (
+        owner.patch(
+            f"/api/v1/orgs/{slug}/members/{members['owner@example.com']}", json={"role": "admin"}
+        ).status_code
+        == 409
+    )
     assert owner.delete(f"/api/v1/orgs/{slug}/members/{members['owner@example.com']}").status_code == 409
     assert analyst.delete(f"/api/v1/orgs/{slug}/members/{members['analyst@example.com']}").status_code == 204
     assert analyst.get(f"/api/v1/orgs/{slug}").status_code == 404
@@ -122,7 +151,9 @@ def test_api_keys_are_shown_once_and_can_be_revoked(app: FastAPI) -> None:
 def test_free_plan_allows_one_api_key(app: FastAPI) -> None:
     owner = signup(new_browser(app), "owner@example.com")
     slug = create_org(owner, "Corner Shop")
-    assert owner.post(f"/api/v1/orgs/{slug}/api-keys", json={"name": "one", "scope": "read"}).status_code == 201
+    assert (
+        owner.post(f"/api/v1/orgs/{slug}/api-keys", json={"name": "one", "scope": "read"}).status_code == 201
+    )
     second = owner.post(f"/api/v1/orgs/{slug}/api-keys", json={"name": "two", "scope": "read"})
     assert second.status_code == 403
     assert second.json()["error"]["code"] == "plan_limit"
@@ -133,7 +164,9 @@ def test_settings_validation_and_audit_trail(app: FastAPI) -> None:
     slug = create_org(owner, "Corner Shop")
     bad = owner.patch(f"/api/v1/orgs/{slug}", json={"default_service_level": 1.5})
     assert bad.status_code == 422
-    good = owner.patch(f"/api/v1/orgs/{slug}", json={"default_service_level": 0.97, "default_lead_time_weeks": 3})
+    good = owner.patch(
+        f"/api/v1/orgs/{slug}", json={"default_service_level": 0.97, "default_lead_time_weeks": 3}
+    )
     assert good.status_code == 200
     assert good.json()["default_service_level"] == pytest.approx(0.97)
     actions = [e["action"] for e in owner.get(f"/api/v1/orgs/{slug}/audit").json()]

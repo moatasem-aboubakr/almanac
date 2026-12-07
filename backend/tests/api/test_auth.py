@@ -25,7 +25,9 @@ def test_registration_verification_and_sign_in(app: FastAPI) -> None:
 
 def test_sign_in_requires_verified_email(app: FastAPI) -> None:
     client = new_browser(app).client
-    client.post("/api/v1/auth/register", json={"email": "bo@example.com", "password": PASSWORD, "display_name": "Bo"})
+    client.post(
+        "/api/v1/auth/register", json={"email": "bo@example.com", "password": PASSWORD, "display_name": "Bo"}
+    )
     response = client.post("/api/v1/auth/login", json={"email": "bo@example.com", "password": PASSWORD})
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "email_not_verified"
@@ -66,7 +68,9 @@ def test_wrong_password_is_rejected_and_audited(app: FastAPI, admin_engine: Engi
     assert unknown.status_code == 401
     assert unknown.json()["error"]["message"] == response.json()["error"]["message"]
     with admin_engine.connect() as connection:  # type: ignore[attr-defined]
-        failures = connection.execute(text("SELECT count(*) FROM audit_events WHERE action = 'login.failed'")).scalar()
+        failures = connection.execute(
+            text("SELECT count(*) FROM audit_events WHERE action = 'login.failed'")
+        ).scalar()
     assert failures == 2
 
 
@@ -101,7 +105,9 @@ def test_login_is_rate_limited_per_account(app: FastAPI) -> None:
     signup(new_browser(app), "i@example.com")  # its sign-in is the first of 10 attempts allowed per window
     client = new_browser(app).client
     statuses = [
-        client.post("/api/v1/auth/login", json={"email": "i@example.com", "password": "not the password"}).status_code
+        client.post(
+            "/api/v1/auth/login", json={"email": "i@example.com", "password": "not the password"}
+        ).status_code
         for _ in range(10)
     ]
     assert statuses[:9] == [401] * 9
@@ -115,14 +121,18 @@ def test_password_reset_signs_out_everywhere_and_is_single_use(app: FastAPI) -> 
     browser = signup(new_browser(app), "j@example.com")
     anonymous = new_browser(app).client
     assert anonymous.post("/api/v1/auth/password/forgot", json={"email": "j@example.com"}).status_code == 202
-    assert anonymous.post("/api/v1/auth/password/forgot", json={"email": "ghost@example.com"}).status_code == 202
+    assert (
+        anonymous.post("/api/v1/auth/password/forgot", json={"email": "ghost@example.com"}).status_code == 202
+    )
     run_jobs()
     token = token_from(last_email("j@example.com"))
     new_password = "a completely different passphrase"
     reset = anonymous.post("/api/v1/auth/password/reset", json={"token": token, "password": new_password})
     assert reset.status_code == 200
     assert browser.get("/api/v1/auth/session").status_code == 401
-    reuse = anonymous.post("/api/v1/auth/password/reset", json={"token": token, "password": new_password + "!"})
+    reuse = anonymous.post(
+        "/api/v1/auth/password/reset", json={"token": token, "password": new_password + "!"}
+    )
     assert reuse.status_code == 422
     fresh = new_browser(app)
     fresh.login("j@example.com", new_password)
@@ -130,11 +140,18 @@ def test_password_reset_signs_out_everywhere_and_is_single_use(app: FastAPI) -> 
 
 def test_password_reset_verifies_an_unverified_account(app: FastAPI) -> None:
     client = new_browser(app).client
-    client.post("/api/v1/auth/register", json={"email": "k@example.com", "password": PASSWORD, "display_name": "K"})
+    client.post(
+        "/api/v1/auth/register", json={"email": "k@example.com", "password": PASSWORD, "display_name": "K"}
+    )
     client.post("/api/v1/auth/password/forgot", json={"email": "k@example.com"})
     run_jobs()
-    reset_email = next(e for e in reversed(_console.outbox) if e.to == "k@example.com" and "Reset" in e.subject)
-    client.post("/api/v1/auth/password/reset", json={"token": token_from(reset_email), "password": "owner chooses this one"})
+    reset_email = next(
+        e for e in reversed(_console.outbox) if e.to == "k@example.com" and "Reset" in e.subject
+    )
+    client.post(
+        "/api/v1/auth/password/reset",
+        json={"token": token_from(reset_email), "password": "owner chooses this one"},
+    )
     new_browser(app).login("k@example.com", "owner chooses this one")
 
 
@@ -217,7 +234,9 @@ def test_read_only_requests_keep_the_session_alive(app: FastAPI, admin_engine: E
         connection.execute(text("UPDATE sessions SET last_seen_at = now() - interval '10 minutes'"))
     assert browser.get("/api/v1/account/sessions").status_code == 200
     with admin_engine.connect() as connection:  # type: ignore[attr-defined]
-        age = connection.execute(text("SELECT extract(epoch FROM now() - last_seen_at) FROM sessions")).scalar()
+        age = connection.execute(
+            text("SELECT extract(epoch FROM now() - last_seen_at) FROM sessions")
+        ).scalar()
     assert age < 60
 
 
