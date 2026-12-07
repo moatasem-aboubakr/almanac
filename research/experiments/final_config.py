@@ -8,7 +8,7 @@ series (``research.common.vn1_subsample``, seed 0). Phase 2 is never loaded (no 
 Stages (run from the repo root with ``PYTHONPATH=backend/src:.``), each written before it was run:
 
 ``seasonality`` (writes ``research/results/vn1/seasonality.json``)
-    The chosen recipe (``research/results/vn1/recipe.json``) with and without ``engine.seasonality``'s
+    The chosen recipe (``research/results/vn1/recipe.json``) with and without ``research.lib.seasonality``'s
     pooled yearly factors. At each fold the factors come from the training weeks only (``period <=
     origin``); the recipe forecasts the deseasonalized panel and its forecast is multiplied by the factors
     of the 13 forecast weeks. Scored on the original actuals with the original RMSSE/MASE scales. The
@@ -60,7 +60,10 @@ Amendment 1 (written after the first ``confirm`` run, before the runs it governs
     development-data diagnostic (``recalibration_diagnostic.py``) traced the SQL rise to the upper
     quantiles at fold 2023-01-02 (the map, fitted on October-December 2022 backtest targets, widened the
     upper tail before quiet January-March weeks: q0.95 read at path level 0.971); q0.05, q0.1 and q0.25
-    improved at every fold. Therefore:
+    improved at every fold. (The diagnostic first only printed its tables; its numbers, re-run on the same
+    cached development backtests, are in ``research/results/calibration/recalibration_diagnostic.json``:
+    pooled q0.95 level 0.971 at fold 2023-01-02; scaled pinball change of q0.9 / q0.95 there +0.174 /
+    +0.229; q0.05, q0.1 and q0.25 negative at all four folds.) Therefore:
 
     * the confirmation now also decides: a recalibration variant ships only if it meets the
       pre-registered rule both in the ``recalibration`` stage (against ``cap99``) and in the ``confirm``
@@ -72,8 +75,10 @@ Amendment 1 (written after the first ``confirm`` run, before the runs it governs
     * order: ``cap99_recal_class_lower`` if it passes both stages; otherwise the two-sided winner of the
       recalibration stage if it passes both; otherwise no recalibration.
 
-    Caveat: the lower-tail variant's confirm-stage SQL is not independent evidence, because the
-    per-quantile breakdown of the diagnostic had been seen when the variant was defined.
+    Caveat: the lower-tail variant's development results are not independent evidence, because the
+    per-quantile breakdown of the diagnostic had been seen when the variant was defined: both its
+    confirm-stage SQL and its mean absolute coverage error (0.9 points, ``frozen_confirm.json``
+    ``amendment_1``) were measured on the development folds it was chosen on.
 """
 
 from __future__ import annotations
@@ -86,6 +91,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+
 from almanac.engine import ENGINE_VERSION
 from almanac.engine.calibration import (
     ALL_CLASSES,
@@ -115,11 +121,6 @@ from almanac.engine.pipeline import (
     RecipeForecaster,
     forecast,
 )
-from almanac.engine.seasonality import (
-    deseasonalize,
-    pooled_seasonal_factors,
-    seasonal_multipliers,
-)
 from almanac.engine.types import PERIOD, SERIES, TARGET, ForecastConfig, quantile_column
 from research.common import (
     BOOTSTRAP_RESAMPLES,
@@ -135,6 +136,11 @@ from research.common import (
 )
 from research.experiments import calibration as cal
 from research.experiments import vn1_dev
+from research.lib.seasonality import (
+    deseasonalize,
+    pooled_seasonal_factors,
+    seasonal_multipliers,
+)
 
 CONFIG = ForecastConfig()
 QUANTILES = CONFIG.quantiles
@@ -586,7 +592,7 @@ def pipeline_scores(
     return points, recal_scores(pd.concat(frames, ignore_index=True))
 
 
-def confirm_stage() -> dict[str, Any]:  # noqa: PLR0915
+def confirm_stage() -> dict[str, Any]:
     panel = development_panel()
     chosen = recipe()
     seasonality = json.loads((RESULTS / "vn1" / "seasonality.json").read_text())
@@ -819,7 +825,7 @@ def write_frozen_sections(
         "record:",
         "`research/results/FROZEN_CONFIG.json`.",
         "",
-        "Pooled seasonality (`engine.seasonality`, factors from the training weeks of each fold) around the",
+        "Pooled seasonality (`research.lib.seasonality`, factors from the training weeks of each fold) around the",
         "chosen recipe:",
         "",
         "| Forecast | RMSSE | VN1 score | Bias |",
@@ -1033,8 +1039,10 @@ def write_frozen_sections(
         "frozen pipeline); remapping the paths' upper levels made SQL reliably worse above; a per-value",
         "transform of the paths would change the week-to-week dependence that lead-time sums rely on; "
         "and the",
-        "VN2 decision evidence (H5) was obtained with these paths. Known effect left in place: the paths'",
-        "lower tail is too high, so lost-sales simulation slightly understates the stock left at arrival.",
+        "VN2 decision evidence (H5) was obtained with unrecalibrated paths (engine 1.0.0, with the interim",
+        "recipe, pooled seasonality and the cost method, not the production configuration; its own VN2 replay",
+        "is post hoc, research/results/vn2/SUMMARY.md). Known effect left in place: the paths' lower tail",
+        "is too high, so lost-sales simulation slightly understates the stock left at arrival.",
     ]
     replace_section(cal.OUT / "SUMMARY.md", cal_lines)
 

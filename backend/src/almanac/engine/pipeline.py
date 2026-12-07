@@ -332,7 +332,12 @@ def _quantile_maps(
 ) -> tuple[QuantileMap, QuantileMap]:
     """Quantile maps for the production forecast (PIT rows whose weeks end by ``last_period``) and for the
     coverage check at the last backtest origin (rows whose weeks end by that origin): identity maps when
-    ``config.recalibrate`` is off or there are fewer than two backtest origins."""
+    ``config.recalibrate`` is off or there are fewer than two backtest origins.
+
+    The coverage map has the production map's structure (``fit_quantile_map(like=...)``): the same class
+    curves and pooled fallbacks, each estimated from the fewer rows that end by the last origin. Choosing
+    the curves by ``recalibration_min_rows`` again would validate a different map whenever a class (or the
+    whole catalogue) has enough rows for the production map but not for the coverage map."""
     if not config.recalibrate or len(origins) < 2:
         return QuantileMap.identity(), QuantileMap.identity()
     pits = holdout_pits(
@@ -343,16 +348,18 @@ def _quantile_maps(
         cap_quantile=config.residual_cap_quantile,
     )
 
-    def fit(before: pd.Timestamp) -> QuantileMap:
+    def fit(before: pd.Timestamp, like: QuantileMap | None = None) -> QuantileMap:
         return fit_quantile_map(
             pits,
             before=before,
             by_class=config.recalibration_by_class,
             min_rows=config.recalibration_min_rows,
             mapped_below=config.recalibrate_below,
+            like=like,
         )
 
-    return fit(last_period), fit(origins[-1])
+    production = fit(last_period)
+    return production, fit(origins[-1], like=production)
 
 
 def forecast(
@@ -463,6 +470,12 @@ def forecast(
             "residual_cap_quantile": cap,
             "residual_cap": pools.cap,
             "recalibration": production_map.to_json(config.quantiles) if config.recalibrate else None,
+            "coverage_recalibration": (
+                validation_map.to_json(config.quantiles) if config.recalibrate else None
+            ),
+            "coverage_map_matches_production": (
+                validation_map.structure() == production_map.structure() if config.recalibrate else None
+            ),
             "coverage": _coverage_json(coverage) if coverage is not None else None,
             "coverage_test_origin": validation_origins[-1].date().isoformat(),
             "coverage_pool_origins": [o.date().isoformat() for o in validation_origins[:-1]],

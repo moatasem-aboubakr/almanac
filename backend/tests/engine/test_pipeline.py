@@ -8,13 +8,16 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from almanac.engine import ENGINE_VERSION
+from almanac.engine import ENGINE_VERSION, pipeline
+from almanac.engine.backtest import rolling_origins, run_backtest
 from almanac.engine.calendar import regularize
-from almanac.engine.calibration import path_quantiles
+from almanac.engine.calibration import path_quantiles, scaled_errors
 from almanac.engine.models import registry
+from almanac.engine.models.base import Forecaster
 from almanac.engine.models.baselines import Naive
-from almanac.engine.models.registry import ModelSettings
+from almanac.engine.models.registry import ModelSettings, build_model
 from almanac.engine.pipeline import (
+    BASELINES,
     INTERIM_RECIPE,
     PRODUCTION_RECIPE,
     Recipe,
@@ -280,6 +283,134 @@ def test_recalibrated_quantiles_are_path_quantiles_at_the_reported_levels(panel:
         plain.forecasts[q_columns].to_numpy().reshape(published.shape),
         path_quantiles(plain.sample_paths, config.quantiles),
     )
+
+
+def test_coverage_check_validates_the_structure_of_the_published_map(panel: pd.DataFrame) -> None:
+    # Fewer PIT rows end by the last backtest origin than by the last week: with min_rows between the two
+    # counts, choosing the coverage map's curves by min_rows again would validate the identity instead.
+    config = dataclasses.replace(CONFIG, recalibration_min_rows=100)
+    calibration = forecast(panel, config).report["calibration"]
+    published, checked = calibration["recalibration"], calibration["coverage_recalibration"]
+    assert set(published["levels"]["step"]) == {"all"}
+    assert published["rows"]["step"]["all"] >= 100 > checked["rows"]["step"]["all"] > 0
+    assert set(checked["levels"]) == set(published["levels"])
+    assert set(checked["levels"]["step"]) == set(published["levels"]["step"])
+    assert calibration["coverage_map_matches_production"] is True
+    by_class = forecast(panel, dataclasses.replace(CONFIG, recalibration_min_rows=30)).report["calibration"]
+    assert len(by_class["recalibration"]["levels"]["step"]) > 1  # class curves as well as the pooled one
+    assert set(by_class["coverage_recalibration"]["levels"]["step"]) == set(
+        by_class["recalibration"]["levels"]["step"]
+    )
+    assert by_class["coverage_map_matches_production"] is True
+    plain = forecast(panel, dataclasses.replace(CONFIG, recalibrate=False)).report["calibration"]
+    assert plain["coverage_recalibration"] is None
+    assert plain["coverage_map_matches_production"] is None
+
+
+def with_erratic_series(panel: pd.DataFrame, n: int = 6, seed: int = 4) -> pd.DataFrame:
+    """``panel`` plus ``n`` erratic series (the class the production recipe sends to LightGBM), with price
+    and in-stock columns on every row."""
+    rng = np.random.default_rng(seed)
+    periods = np.sort(panel["period"].unique())
+    erratic = pd.DataFrame(
+        {
+            "series_id": np.repeat([f"erratic{i}" for i in range(n)], len(periods)),
+            "period": np.tile(periods, n),
+            "y": (rng.negative_binomial(0.6, 0.03, n * len(periods)) + 1).astype(float),
+        }
+    )
+    rows = pd.concat([panel[["series_id", "period", "y"]], erratic], ignore_index=True)
+    rows["price"] = rng.uniform(5.0, 15.0, len(rows))
+    rows["in_stock"] = rng.random(len(rows)) > 0.1
+    return rows.sort_values(["series_id", "period"], ignore_index=True)
+
+
+class Recording:
+    """Wraps a forecaster and records every training frame it is fitted on."""
+
+    def __init__(self, model: Forecaster, fits: list[tuple[str, pd.DataFrame]]) -> None:
+        self.model = model
+        self.name = model.name
+        self.fits = fits
+
+    def fit(self, train: pd.DataFrame) -> "Recording":
+        self.fits.append((self.name, train))
+        self.model.fit(train)
+        return self
+
+    def predict(self, horizon: int) -> pd.DataFrame:
+        return self.model.predict(horizon)
+
+
+def test_forecast_fits_every_model_on_rows_up_to_its_origin_only(
+    panel: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ENGINE_SPEC rule 1 on the frames forecast() actually passes: every model fit (recipe members,
+    fallbacks and baselines) gets exactly the rows of its series up to a backtest origin or the last week."""
+    data = with_erratic_series(panel)
+    fits: list[tuple[str, pd.DataFrame]] = []
+    recipe_cuts: list[pd.Timestamp] = []
+    real_build, real_fit = registry.build_model, RecipeForecaster.fit  # the function pipeline imported
+
+    def recording_build(name: str, settings: ModelSettings | None = None) -> Forecaster:
+        return Recording(real_build(name, settings), fits)
+
+    def recording_fit(self: RecipeForecaster, train: pd.DataFrame) -> RecipeForecaster:
+        recipe_cuts.append(train["period"].max())
+        return real_fit(self, train)
+
+    monkeypatch.setattr(pipeline, "build_model", recording_build)
+    monkeypatch.setattr(RecipeForecaster, "fit", recording_fit)
+    output = forecast(data, CONFIG)
+    assert output.report["models_used"]["1*lightgbm+1*auto_theta"] > 0
+
+    origins = rolling_origins(
+        END, horizon=CONFIG.horizon, windows=CONFIG.backtest_windows, step=CONFIG.backtest_step
+    )
+    assert recipe_cuts == [*origins, END]
+    fitted = {name for name, _ in fits}
+    assert {*PRODUCTION_RECIPE.model_names(), *BASELINES} <= fitted
+    for name, train in fits:
+        cut = train["period"].max()
+        assert cut in {*origins, END}, name
+        expected = data.loc[(data["period"] <= cut) & data["series_id"].isin(train["series_id"])]
+        assert len(train) == len(expected), name  # every row of its series up to the cut, none after
+    for name in BASELINES:  # backtested at every origin (naive, ma13 and zero also serve the recipe)
+        assert set(origins) <= {train["period"].max() for n, train in fits if n == name}
+
+
+def test_backtest_at_an_origin_ignores_every_value_after_it(panel: pd.DataFrame) -> None:
+    """Changing demand, prices and stockout flags after a backtest origin leaves the production recipe's
+    forecasts at that origin, and the scales and classes of its scaled errors, unchanged."""
+    data = with_erratic_series(panel)
+    origin = rolling_origins(
+        END, horizon=CONFIG.horizon, windows=CONFIG.backtest_windows, step=CONFIG.backtest_step
+    )[0]
+    later = (data["period"] > origin).to_numpy()
+    rng = np.random.default_rng(9)
+    changed = data.copy()
+    changed.loc[later, "y"] = rng.poisson(40, later.sum()).astype(float)
+    changed.loc[later, "price"] = rng.uniform(50.0, 60.0, later.sum())
+    changed.loc[later, "in_stock"] = ~changed.loc[later, "in_stock"]
+    settings = ModelSettings(season_length=CONFIG.season_length)
+
+    def run(frame: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, RecipeForecaster]:
+        recipe = RecipeForecaster(PRODUCTION_RECIPE, settings, min_history=CONFIG.min_history)
+        models = [recipe, *(build_model(name, settings) for name in BASELINES)]
+        backtest = run_backtest(frame, models, origins=[origin], horizon=CONFIG.horizon)
+        errors = scaled_errors(
+            backtest.loc[backtest["model"] == "recipe"], frame, min_history=CONFIG.min_history
+        )
+        return backtest, errors, recipe
+
+    base, base_errors, recipe = run(data)
+    other, other_errors, _ = run(changed)
+    assert recipe.assignments_ is not None
+    assert (recipe.assignments_["model"] == "1*lightgbm+1*auto_theta").any()
+    assert not np.array_equal(base["y"].to_numpy(), other["y"].to_numpy())  # the actuals did change
+    np.testing.assert_array_equal(base["mean"].to_numpy(), other["mean"].to_numpy())
+    kept = ["origin", "series_id", "demand_class", "step", "mean", "scale"]
+    pd.testing.assert_frame_equal(base_errors[kept], other_errors[kept])
 
 
 def test_config_validates_calibration_settings() -> None:

@@ -230,5 +230,7 @@ distribution (service levels and cost fractiles above 0.5), whose quantiles are 
 point of nominal (q0.9 / q0.95 hit 90.1% / 95.0% for single weeks, 90.3% / 94.5% for 13-week sums,
 frozen pipeline); remapping the paths' upper levels made SQL reliably worse above; a per-value
 transform of the paths would change the week-to-week dependence that lead-time sums rely on; and the
-VN2 decision evidence (H5) was obtained with these paths. Known effect left in place: the paths'
-lower tail is too high, so lost-sales simulation slightly understates the stock left at arrival.
+VN2 decision evidence (H5) was obtained with unrecalibrated paths (engine 1.0.0, with the interim
+recipe, pooled seasonality and the cost method, not the production configuration; its own VN2 replay
+is post hoc, research/results/vn2/SUMMARY.md). Known effect left in place: the paths' lower tail
+is too high, so lost-sales simulation slightly understates the stock left at arrival.

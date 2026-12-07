@@ -15,12 +15,24 @@ export function StaleForecastNotice({
   dataEnd,
   base,
   canUpload,
+  demoData,
 }: {
   weeks: number | null;
   dataEnd: string | null;
   base: string;
   canUpload: boolean;
+  demoData: boolean;
 }) {
+  if (demoData) {
+    return (
+      <Notice tone="info" title="Demo data">
+        <p>
+          These forecasts come from the 2011 demo dataset, so their dates are historical and stock figures are
+          made up for the demo. <Link to={`${base}/data`}>Upload your own sales</Link> to plan real orders.
+        </p>
+      </Notice>
+    );
+  }
   if (weeks === null || weeks <= STALE_AFTER_WEEKS) return null;
   return (
     <Notice tone="warning" title="This forecast is out of date">

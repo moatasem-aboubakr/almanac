@@ -1,22 +1,13 @@
-"""Weighted combination of point forecasts."""
+"""Weighted combination of point forecasts: :func:`weighted_mean`, which the pipeline's recipe forecaster
+uses to combine the models of a demand-class route. The research-phase ``Ensemble`` forecaster class is in
+``research/lib/ensemble.py``."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from typing import Self
-
 import numpy as np
 import numpy.typing as npt
-import pandas as pd
 
-from almanac.engine.models.base import (
-    FloatArray,
-    Forecaster,
-    check_horizon,
-    prediction_frame,
-    prediction_matrix,
-)
-from almanac.engine.types import SERIES
+from almanac.engine.models.base import FloatArray
 
 
 def weighted_mean(members: FloatArray, weights: npt.ArrayLike) -> FloatArray:
@@ -38,33 +29,3 @@ def weighted_mean(members: FloatArray, weights: npt.ArrayLike) -> FloatArray:
     norm = w.sum(axis=1)[:, None]
     combined = np.divide(total, norm, out=np.full(total.shape, np.nan), where=norm > 0)
     return np.where(usable, combined, np.nan)
-
-
-class Ensemble:
-    """Forecaster whose forecast is the weighted mean of its members' forecasts."""
-
-    def __init__(self, members: Sequence[tuple[Forecaster, float]], *, name: str | None = None) -> None:
-        if not members or any(weight <= 0 for _, weight in members):
-            raise ValueError("an ensemble needs at least one member, all with positive weights")
-        self.members = list(members)
-        self.name = name or "+".join(f"{weight:g}*{model.name}" for model, weight in self.members)
-        self._series_ids: pd.Index | None = None
-
-    def fit(self, train: pd.DataFrame) -> Self:
-        for model, _ in self.members:
-            model.fit(train)
-        self._series_ids = pd.Index(np.sort(train[SERIES].unique()), name=SERIES)
-        return self
-
-    def predict(self, horizon: int) -> pd.DataFrame:
-        check_horizon(horizon)
-        if self._series_ids is None:
-            raise RuntimeError(f"{self.name}: fit must be called before predict")
-        stacked = np.stack(
-            [
-                prediction_matrix(model.predict(horizon), self._series_ids, horizon)
-                for model, _ in self.members
-            ]
-        )
-        weights = [weight for _, weight in self.members]
-        return prediction_frame(self._series_ids, weighted_mean(stacked, weights))

@@ -1,0 +1,172 @@
+{
+  "environment": {
+    "timestamp": "2026-12-07T06:51:26+00:00",
+    "platform": "macOS-26.7.1-arm64-arm-64bit",
+    "machine": "arm64",
+    "processor": "arm",
+    "cpu_count": 10,
+    "python": "3.12.13",
+    "packages": {
+      "numpy": "2.4.6",
+      "pandas": "2.3.3",
+      "scipy": "1.18.1",
+      "statsforecast": "2.1.1",
+      "lightgbm": "4.7.0",
+      "torch": "2.15.0",
+      "chronos-forecasting": "3.0.0"
+    },
+    "git_commit": "8fa1177",
+    "engine_version": "1.1.0",
+    "load_average": [
+      3.712890625,
+      4.23779296875,
+      4.33154296875
+    ]
+  },
+  "result_timestamps": {
+    "frozen_policy.json": "2026-12-07T05:23:22+00:00",
+    "final.json": "2026-12-07T05:30:33+00:00",
+    "dev.json": "2026-12-07T05:34:24+00:00",
+    "engine_1_1_0_recheck.json": "2026-12-07T06:31:31+00:00"
+  },
+  "result_file_modified": {
+    "SUMMARY.md": "2026-12-07T05:34:37+00:00",
+    "dev.json": "2026-12-07T05:34:24+00:00",
+    "dev_cost.png": "2026-12-07T05:34:37+00:00",
+    "engine_1_1_0_recheck.json": "2026-12-07T06:31:31+00:00",
+    "final.json": "2026-12-07T05:30:33+00:00",
+    "final_weekly.png": "2026-12-07T05:34:37+00:00",
+    "frozen_policy.json": "2026-12-07T05:23:22+00:00",
+    "vn2_play_output.txt": "2026-12-07T05:32:59+00:00"
+  },
+  "dev_cache_modified": {
+    "dev__benchmark.parquet": "2026-12-07T04:50:50+00:00",
+    "dev__interim-impute-pooled.parquet": "2026-12-07T05:23:07+00:00",
+    "dev__interim-sales-pooled.parquet": "2026-12-07T05:09:39+00:00",
+    "dev__vn1-impute-none.parquet": "2026-12-07T05:00:46+00:00",
+    "dev__vn1-impute-pooled.parquet": "2026-12-07T05:01:56+00:00",
+    "dev__vn1-sales-none.parquet": "2026-12-07T04:57:20+00:00",
+    "dev__vn1-sales-pooled.parquet": "2026-12-07T04:58:24+00:00"
+  },
+  "latest_dev_cache_before_freeze": true,
+  "dev_json_sha256": "86bd0336dd193994c3304910ab881b1d8567fd6103ebfcb5aefb68e58596225f",
+  "dev_json_payload_equals_recomputation_from_caches": true,
+  "dev_json_selected": "interim-sales-pooled-cost",
+  "frozen_candidate": "interim-sales-pooled-cost",
+  "frozen_development_total_cost_equals_dev_json": true,
+  "seasonal_factor_shift_at_internal_origins": {
+    "description": "max and mean over ISO weeks of |factor(whole round panel) / factor(panel cut at the internal backtest origin) - 1|, for the weeks that backtest uses (up to its origin plus 3 weeks), per official round; the frozen policy's horizon-3 forecast backtests at T-3, T-7, T-11 and T-15",
+    "rounds": {
+      "round_1": {
+        "origin_T-3": {
+          "max": 0.08119745204551987,
+          "mean": 0.006133747763027497
+        },
+        "origin_T-7": {
+          "max": 0.08160687044606518,
+          "mean": 0.013141097090771834
+        },
+        "origin_T-11": {
+          "max": 0.08352186150574192,
+          "mean": 0.015811966780222828
+        },
+        "origin_T-15": {
+          "max": 0.08446798611001316,
+          "mean": 0.018614182646542982
+        }
+      },
+      "round_2": {
+        "origin_T-3": {
+          "max": 0.08010792524132837,
+          "mean": 0.004671715805558207
+        },
+        "origin_T-7": {
+          "max": 0.07999343553128024,
+          "mean": 0.01300260140000067
+        },
+        "origin_T-11": {
+          "max": 0.08227589074786745,
+          "mean": 0.01562700831999048
+        },
+        "origin_T-15": {
+          "max": 0.08531097825939227,
+          "mean": 0.01869683553499872
+        }
+      },
+      "round_3": {
+        "origin_T-3": {
+          "max": 0.07767490900958152,
+          "mean": 0.006728223440611369
+        },
+        "origin_T-7": {
+          "max": 0.07812488112438776,
+          "mean": 0.014135854094278734
+        },
+        "origin_T-11": {
+          "max": 0.08027091611184145,
+          "mean": 0.01683599700487601
+        },
+        "origin_T-15": {
+          "max": 0.08261559330928225,
+          "mean": 0.019654091608009162
+        }
+      },
+      "round_4": {
+        "origin_T-3": {
+          "max": 0.06852354445494813,
+          "mean": 0.006443554641122286
+        },
+        "origin_T-7": {
+          "max": 0.07681949143384625,
+          "mean": 0.014103585273654247
+        },
+        "origin_T-11": {
+          "max": 0.07802132177493082,
+          "mean": 0.01821883627602231
+        },
+        "origin_T-15": {
+          "max": 0.07990797599795851,
+          "mean": 0.02035064063116367
+        }
+      },
+      "round_5": {
+        "origin_T-3": {
+          "max": 0.06816612207085893,
+          "mean": 0.0062224688949963506
+        },
+        "origin_T-7": {
+          "max": 0.07674277141280561,
+          "mean": 0.012258717402425255
+        },
+        "origin_T-11": {
+          "max": 0.07715417481896902,
+          "mean": 0.018474604526773086
+        },
+        "origin_T-15": {
+          "max": 0.07907845043451067,
+          "mean": 0.01985373710712098
+        }
+      },
+      "round_6": {
+        "origin_T-3": {
+          "max": 0.06576428744870944,
+          "mean": 0.003394069207667968
+        },
+        "origin_T-7": {
+          "max": 0.07641850704481112,
+          "mean": 0.010257762789906063
+        },
+        "origin_T-11": {
+          "max": 0.07630355815000522,
+          "mean": 0.01810724397513713
+        },
+        "origin_T-15": {
+          "max": 0.07859516762722774,
+          "mean": 0.019180990498758453
+        }
+      }
+    },
+    "max": 0.08531097825939227,
+    "largest_mean": 0.02035064063116367
+  }
+}

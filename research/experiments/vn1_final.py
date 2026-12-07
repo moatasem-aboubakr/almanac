@@ -46,13 +46,14 @@ import importlib.util
 import json
 import subprocess
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
 import pandas as pd
+
 from almanac.engine.backtest import run_backtest
 from almanac.engine.classify import classify
 from almanac.engine.metrics import ORIGIN, SCALE_MASE, SCALE_RMSSE
@@ -156,7 +157,7 @@ def verify_frozen() -> dict[str, Any]:
     config = json.loads(json.dumps(dataclasses.asdict(ForecastConfig())))
     recipe = json.loads(json.dumps(PRODUCTION_RECIPE.to_json()))
     checks = {
-        "engine_version": ENGINE_VERSION == frozen["engine_version"],
+        "engine_version": frozen["engine_version"] == ENGINE_VERSION,
         "forecast_config": config == frozen["forecast_config"],
         "recipe": recipe == frozen["recipe"],
     }
@@ -302,7 +303,8 @@ def frozen_stage(scope: str) -> None:
 def official_module() -> Any:
     """The official ``vn1_score.py``, unmodified, imported from its file."""
     spec = importlib.util.spec_from_file_location("vn1_score_official", RAW / "vn1_score.py")
-    assert spec is not None and spec.loader is not None
+    assert spec is not None
+    assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -319,12 +321,15 @@ def official_submission(output: Any) -> dict[str, Any]:
     if len(missing):
         raise SystemExit(f"{len(missing)} series have no forecast")
     values = wide.reindex(ids).to_numpy(dtype="float64")
-    assert np.isfinite(values).all() and (values >= 0).all()
-    submission = pd.DataFrame(values, index=sales.index, columns=[d.strftime("%Y-%m-%d") for d in sales.columns])
+    assert np.isfinite(values).all()
+    assert (values >= 0).all()
+    submission = pd.DataFrame(
+        values, index=sales.index, columns=[d.strftime("%Y-%m-%d") for d in sales.columns]
+    )
     path = OUT / "vn1_phase2_submission.csv"
     path.parent.mkdir(parents=True, exist_ok=True)
     submission.reset_index().to_csv(path, index=False, float_format="%.6f")
-    printed = subprocess.run(
+    printed = subprocess.run(  # noqa: S603 - the interpreter running this script and a verified local file
         [sys.executable, "-I", str(RAW / "vn1_score.py"), str(path)],
         capture_output=True,
         text=True,
@@ -379,7 +384,8 @@ def official_submission(output: Any) -> dict[str, Any]:
         "placement": {
             "better_than": better_than,
             "worse_than": [n for n, v in PUBLISHED.items() if value >= v],
-            "rank_among_published_top5": 1 + sum(1 for n, v in PUBLISHED.items() if v <= value and n[0].isdigit()),
+            "rank_among_published_top5": 1
+            + sum(1 for n, v in PUBLISHED.items() if v <= value and n[0].isdigit()),
         },
     }
 
@@ -459,9 +465,11 @@ def load_candidates() -> tuple[pd.DataFrame, list[str], dict[str, int]]:
     for key in CHRONOS:
         rows = pd.read_parquet(CACHE / f"{key}@cpu__{FINAL_FOLD.name}.parquet")
         for point in ("mean", "median"):
-            frames.append(rows[[c for c in rows.columns if c != MEAN]].assign(
-                **{MEAN: rows[point], "model": f"{key}_{point}"}
-            )[frames[0].columns])
+            frames.append(
+                rows[[c for c in rows.columns if c != MEAN]].assign(
+                    **{MEAN: rows[point], "model": f"{key}_{point}"}
+                )[frames[0].columns]
+            )
     long = pd.concat(frames, ignore_index=True)
     names = [*singles, *(f"{k}_{p}" for k in CHRONOS for p in ("mean", "median"))]
     frame, fallbacks = vn1_dev.with_fallback(long, names)
@@ -478,9 +486,9 @@ def scaled_bias_by_class(rows: pd.DataFrame) -> dict[str, Any]:
 
 
 def post_freeze() -> dict[str, Any]:
+    from almanac.engine.pipeline import INTERIM_RECIPE  # noqa: PLC0415
     from research.experiments import vn1_dev  # noqa: PLC0415
     from research.experiments.final_config import paired_vn1  # noqa: PLC0415
-    from almanac.engine.pipeline import INTERIM_RECIPE  # noqa: PLC0415
 
     recipe_json = json.loads((RESULTS / "vn1" / "recipe.json").read_text())
     variant = recipe_json["lightgbm_variant"]["name"]
@@ -509,7 +517,10 @@ def post_freeze() -> dict[str, Any]:
         assert np.allclose(p[MEAN].to_numpy(), frozen_rows[MEAN].to_numpy())
     check = frozen_rows.merge(rows["recipe_from_members"][[*keys, MEAN]], on=keys, suffixes=("", "_members"))
     max_member_difference = float((check[MEAN] - check["mean_members"]).abs().max())
-    class_check = (check[DEMAND_CLASS] == frame.set_index(keys).loc[pd.MultiIndex.from_frame(check[keys]), DEMAND_CLASS].to_numpy()).mean()
+    class_check = (
+        check[DEMAND_CLASS]
+        == frame.set_index(keys).loc[pd.MultiIndex.from_frame(check[keys]), DEMAND_CLASS].to_numpy()
+    ).mean()
 
     from research.experiments.foundation import summarize  # noqa: PLC0415
 
@@ -519,7 +530,10 @@ def post_freeze() -> dict[str, Any]:
         overall, ps = summarize(r)
         reports[name] = {"overall": overall}
         per_series[name] = ps
-        print(f"  {name:32s} RMSSE {overall['rmsse']['value']:.4f} VN1 {overall['vn1']['value']:.4f}", flush=True)
+        print(
+            f"  {name:32s} RMSSE {overall['rmsse']['value']:.4f} VN1 {overall['vn1']['value']:.4f}",
+            flush=True,
+        )
     reference = "FROZEN (pipeline)"
     for name, r in rows.items():
         if name == reference:
@@ -529,8 +543,15 @@ def post_freeze() -> dict[str, Any]:
             "mase": paired_difference(per_series[name]["mase"], per_series[reference]["mase"]),
             "vn1": paired_vn1(r, rows[reference]),
         }
-    for name in (reference, variant, "imapa", "tsb", "interim_recipe", "lightgbm+auto_theta",
-                 *(f"{k}_{p}" for k in CHRONOS for p in ("mean", "median"))):
+    for name in (
+        reference,
+        variant,
+        "imapa",
+        "tsb",
+        "interim_recipe",
+        "lightgbm+auto_theta",
+        *(f"{k}_{p}" for k in CHRONOS for p in ("mean", "median")),
+    ):
         reports[name]["by_class"] = scaled_bias_by_class(rows[name])
     class_diffs = {}
     for name in (variant, *(f"{k}_median" for k in CHRONOS)):
@@ -547,7 +568,9 @@ def post_freeze() -> dict[str, Any]:
     h1 = {
         "lightgbm": variant,
         "best_statistical_on_final": best_stat,
-        "lightgbm_minus_imapa_rmsse": paired_difference(per_series[variant]["rmsse"], per_series["imapa"]["rmsse"]),
+        "lightgbm_minus_imapa_rmsse": paired_difference(
+            per_series[variant]["rmsse"], per_series["imapa"]["rmsse"]
+        ),
         "lightgbm_minus_best_statistical_rmsse": paired_difference(
             per_series[variant]["rmsse"], per_series[best_stat]["rmsse"]
         ),
@@ -611,44 +634,56 @@ def failure_cases() -> dict[str, Any]:
     report = pd.read_parquet(CACHE / "frozen_full_series_report.parquet").set_index(SERIES)
     history, _ = load_vn1_final()
     e = points[MEAN] - points[TARGET]
-    per = pd.DataFrame(
-        {"abs_e": e.abs(), "e": e, "y": points[TARGET], "f": points[MEAN], SERIES: points[SERIES]}
-    ).groupby(SERIES).sum()
+    per = (
+        pd.DataFrame(
+            {"abs_e": e.abs(), "e": e, "y": points[TARGET], "f": points[MEAN], SERIES: points[SERIES]}
+        )
+        .groupby(SERIES)
+        .sum()
+    )
     total_abs, total_y = per["abs_e"].sum(), per["y"].sum()
     ranked = per.sort_values("abs_e", ascending=False)
     share = ranked["abs_e"].cumsum() / total_abs
-    recent = history.loc[history[PERIOD] > VN1_FINAL_ORIGIN - pd.Timedelta(weeks=13)].groupby(SERIES)[TARGET].sum()
-    year = history.loc[history[PERIOD] > VN1_FINAL_ORIGIN - pd.Timedelta(weeks=52)].groupby(SERIES)[TARGET].sum()
-    last_year_same = history.loc[
-        (history[PERIOD] > VN1_FINAL_ORIGIN - pd.Timedelta(weeks=52))
-        & (history[PERIOD] <= VN1_FINAL_ORIGIN - pd.Timedelta(weeks=39))
-    ].groupby(SERIES)[TARGET].sum()
+    recent = (
+        history.loc[history[PERIOD] > VN1_FINAL_ORIGIN - pd.Timedelta(weeks=13)].groupby(SERIES)[TARGET].sum()
+    )
+    year = (
+        history.loc[history[PERIOD] > VN1_FINAL_ORIGIN - pd.Timedelta(weeks=52)].groupby(SERIES)[TARGET].sum()
+    )
+    last_year_same = (
+        history.loc[
+            (history[PERIOD] > VN1_FINAL_ORIGIN - pd.Timedelta(weeks=52))
+            & (history[PERIOD] <= VN1_FINAL_ORIGIN - pd.Timedelta(weeks=39))
+        ]
+        .groupby(SERIES)[TARGET]
+        .sum()
+    )
 
     def describe(ids: Sequence[str]) -> list[dict[str, Any]]:
-        out = []
-        for sid in ids:
-            out.append(
-                {
-                    SERIES: sid,
-                    "class": str(report.loc[sid, DEMAND_CLASS]),
-                    "model": str(report.loc[sid, "model"]),
-                    "history_weeks": int(report.loc[sid, "history_weeks"]),
-                    "forecast_13w": float(per.loc[sid, "f"]),
-                    "actual_13w": float(per.loc[sid, "y"]),
-                    "sales_last_13w_before_origin": float(recent.get(sid, 0.0)),
-                    "sales_last_52w_before_origin": float(year.get(sid, 0.0)),
-                    "sales_same_13w_last_year": float(last_year_same.get(sid, 0.0)),
-                    "abs_error": float(per.loc[sid, "abs_e"]),
-                    "share_of_total_abs_error": float(per.loc[sid, "abs_e"] / total_abs),
-                }
-            )
-        return out
+        return [
+            {
+                SERIES: sid,
+                "class": str(report.loc[sid, DEMAND_CLASS]),
+                "model": str(report.loc[sid, "model"]),
+                "history_weeks": int(report.loc[sid, "history_weeks"]),
+                "forecast_13w": float(per.loc[sid, "f"]),
+                "actual_13w": float(per.loc[sid, "y"]),
+                "sales_last_13w_before_origin": float(recent.get(sid, 0.0)),
+                "sales_last_52w_before_origin": float(year.get(sid, 0.0)),
+                "sales_same_13w_last_year": float(last_year_same.get(sid, 0.0)),
+                "abs_error": float(per.loc[sid, "abs_e"]),
+                "share_of_total_abs_error": float(per.loc[sid, "abs_e"] / total_abs),
+            }
+            for sid in ids
+        ]
 
     by_class = (
         per.join(report[DEMAND_CLASS].astype(str))
         .groupby(DEMAND_CLASS)[["abs_e", "e", "y"]]
         .sum()
-        .assign(vn1=lambda d: (d["abs_e"] + d["e"].abs()) / d["y"], share_abs_e=lambda d: d["abs_e"] / total_abs)
+        .assign(
+            vn1=lambda d: (d["abs_e"] + d["e"].abs()) / d["y"], share_abs_e=lambda d: d["abs_e"] / total_abs
+        )
     )
     zero_actual = per.loc[per["y"] == 0]
     # Against the published naive benchmark and the winning forecast, per class (same series and weeks).
@@ -660,7 +695,9 @@ def failure_cases() -> dict[str, Any]:
     ours = pd.read_csv(OUT / "vn1_phase2_submission.csv").iloc[:, 3:].to_numpy(dtype="float64")
     compared = {"almanac_frozen": ours}
     for name in ("Naive forecast (benchmark)", "1st: Jakub Figura and Philip Stubbs"):
-        compared[name] = module.align(module.read_weekly(RAW / PUBLISHED_FILES[name]), sales).to_numpy(dtype="float64")
+        compared[name] = module.align(module.read_weekly(RAW / PUBLISHED_FILES[name]), sales).to_numpy(
+            dtype="float64"
+        )
     versus: dict[str, Any] = {}
     for name, forecast in compared.items():
         err = forecast - y
@@ -684,7 +721,11 @@ def failure_cases() -> dict[str, Any]:
     )
     lumpy = per.join(report[DEMAND_CLASS].astype(str)).query(f"{DEMAND_CLASS} == 'lumpy'")
     lumpy_hist = history.loc[history[SERIES].isin(lumpy.index)]
-    lumpy_year = lumpy_hist.loc[lumpy_hist[PERIOD] > VN1_FINAL_ORIGIN - pd.Timedelta(weeks=52)].groupby(SERIES)[TARGET].sum()
+    lumpy_year = (
+        lumpy_hist.loc[lumpy_hist[PERIOD] > VN1_FINAL_ORIGIN - pd.Timedelta(weeks=52)]
+        .groupby(SERIES)[TARGET]
+        .sum()
+    )
     lumpy_diag = {
         "n_series": len(lumpy),
         "share_with_zero_phase2_sales": float((lumpy["y"] == 0).mean()),
@@ -722,7 +763,6 @@ def failure_cases() -> dict[str, Any]:
 
 def report_stage() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
-    subsample = json.loads((OUT / "vn1_frozen_subsample.json").read_text())
     full_path = OUT / "vn1_frozen_full.json"
     full = json.loads(full_path.read_text()) if full_path.exists() else None
     print("post-freeze table", flush=True)
@@ -744,7 +784,9 @@ def report_stage() -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("stage", choices=("frozen", "candidates", "chronos", "report"))
     parser.add_argument("--scope", choices=SCOPES)
     parser.add_argument("--model", choices=CHRONOS)

@@ -35,6 +35,7 @@ mpl.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+
 from almanac.engine.backtest import MODEL, run_backtest
 from almanac.engine.classify import classify
 from almanac.engine.metrics import ORIGIN, evaluate

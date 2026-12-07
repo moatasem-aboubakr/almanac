@@ -15,21 +15,32 @@ that configuration. Changes from 1.0.0: the chosen recipe is the default, scaled
 |---|---|
 | `calendar.py` | Week alignment (weeks start on Monday), daily-to-weekly aggregation, partial-week trimming, `regularize()` |
 | `cleaning.py` | Order-line cleaning into daily demand, with a `CleaningReport` |
-| `censoring.py` | Demand estimates for out-of-stock (censored) weeks before forecasting |
-| `seasonality.py` | Yearly seasonal factors pooled over all series; deseasonalize a panel, reseasonalize forecasts |
 | `classify.py` | Syntetos-Boylan-Croston classification and history statistics |
 | `metrics.py` | Point, probabilistic and business metrics |
 | `backtest.py` | Rolling-origin splits and the backtest runner |
-| `models/` | `base.py` (protocol), `baselines.py`, `statistical.py`, `gbm.py`, `ensemble.py` |
+| `models/` | `base.py` (protocol), `baselines.py`, `statistical.py`, `gbm.py`, `ensemble.py` (`weighted_mean`) |
 | `calibration.py` | Scaled-residual sample paths, residual cap, out-of-sample coverage and quantile-level recalibration |
 | `inventory.py` | Order quantities from sample paths, for backorder and lost-sales settings; policy replay |
 | `pipeline.py` | The production recipe: `forecast(panel, config) -> ForecastOutput` |
+
+Research-only helpers that `forecast()` never uses live outside the engine package, in `research/lib/`:
+`censoring.py` (imputing the demand of out-of-stock weeks), `seasonality.py` (yearly factors pooled over all
+series) and `ensemble.py` (the `Ensemble` forecaster class). They moved there, unchanged, after engine 1.1.0;
+nothing in production imports them.
 
 ## Rules that hold everywhere
 
 1. **No leakage.** A forecast made at origin `t` (the last week included in training) uses rows with
    `period <= t` only, for features, scaling, classification, model fitting, calibration residuals and
-   model selection. Backtest code asserts this.
+   model selection. `run_backtest` passes each model `panel[period <= origin]`, and `scaled_errors` takes
+   scales and classes from the same cut. Tests check it on the frames actually passed:
+   `test_backtest` (each fit gets exactly the rows up to its origin), `test_pipeline`
+   (`test_forecast_fits_every_model_on_rows_up_to_its_origin_only`: inside `forecast()`, every fit of a
+   recipe member, fallback or baseline gets exactly its series' rows up to a backtest origin or the last
+   week; `test_backtest_at_an_origin_ignores_every_value_after_it`: changing demand, prices and stockout
+   flags after an origin leaves the production recipe's backtest forecasts and the scales and classes of
+   its scaled errors at that origin unchanged), `test_gbm` (LightGBM features) and `test_calibration`
+   (pools and quantile maps use only actuals known at the test origin). There is no runtime assertion.
 2. **Determinism.** Same input and `ForecastConfig.seed` give byte-identical output. LightGBM runs with
    `deterministic=True`, `force_row_wise=True` and a fixed `num_threads`; numpy randomness goes through a
    `numpy.random.Generator` seeded from the config.
@@ -70,26 +81,23 @@ Input columns: `sku`, `timestamp`, `quantity`, optional `order_id`, `unit_price`
 
 Output: daily demand (`series_id`, `date`, `quantity`, `revenue`) and a `CleaningReport`.
 
-### censoring
+### Stockout flags
 
-`impute_censored(panel, *, half_width=6)`: for each week with `in_stock = False`, `y` becomes the larger of
-its sales and the mean of the same series' in-stock weeks within `half_width` weeks on either side (only
-rows of the given panel, so a panel cut at an origin uses nothing after it). Weeks with no in-stock
-neighbour keep their sales; flags are kept. On the VN2 development replay it is compared with using sales
-as demand (research/results/vn2/SUMMARY.md).
+The panel's optional `in_stock` column (`False` for a week with a stockout; the service sets it from the
+uploaded stockout days) has one use in `forecast()`: LightGBM does not train on out-of-stock target weeks
+(`gbm.py`: a target week with `in_stock = False` gives no training example). Its lag and rolling features
+still read those weeks' sales, and in the production recipe LightGBM forecasts only the erratic series (half
+of their point forecast, with AutoTheta). Everywhere else the sales of an out-of-stock week are taken as
+observed demand: IMAPA, AutoTheta, naive and the fallback models, the classification, the scales `s_i(o)`
+and the backtest errors of the residual pools. Forecasts and orders of SKUs that ran out of stock are
+therefore biased low, except partly for erratic SKUs. Production does not impute censored demand. The
+imputation compared on the VN2 development replay is `research/lib/censoring.py` (research only; with
+engine 1.0.0 it reduced cost only without pooled seasonality, research/results/vn2/SUMMARY.md).
 
-### seasonality
-
-`pooled_seasonal_factors(panel, *, window=52, min_periods=26, floor=0.1)`: one multiplicative factor per
-ISO week (1..53). Each week's level is the mean `y` of the series active that week (out-of-stock weeks
-left out); the factor is the mean over years of level / centred 52-week moving average, normalised to
-average 1 over weeks 1..52, floored at `floor`; week 53 borrows week 52 when unobserved.
-`deseasonalize(panel, factors)` divides `y` by its week's factor; `seasonal_multipliers(last_period,
-horizon, factors)` gives the factors of the forecast weeks, to multiply point forecasts, quantiles or
-sample paths of a deseasonalized forecast. Not part of `forecast()` itself; on VN2 it is applied around
-it (research/results/vn2/SUMMARY.md). On the VN1 development folds it made the recipe worse (paired RMSSE
-seasonal minus plain +0.015 [+0.010, +0.020], research/results/vn1/seasonality.json), so the frozen
-production configuration does not use it.
+Pooled yearly seasonality (`research/lib/seasonality.py`) is not part of `forecast()` either: on VN2 it
+was applied around it (research/results/vn2/SUMMARY.md). On the VN1 development folds it made the recipe
+worse (paired RMSSE seasonal minus plain +0.015 [+0.010, +0.020], research/results/vn1/seasonality.json),
+so the frozen production configuration does not use it.
 
 ### classify
 
@@ -131,14 +139,22 @@ class Forecaster(Protocol):
   `Zero`.
 - Statistical (statsforecast, one call per model over all series, `n_jobs` configurable): `AutoETS`
   (seasonal only with at least two seasons of history), `AutoTheta`, `CrostonSBA`, `TSB`, `ADIDA`, `IMAPA`.
-- `gbm.py`: one global LightGBM model trained on all series, direct multi-horizon (horizon is a feature),
-  on targets scaled by each series' recent level. Features are computed at the origin only: lags,
+- `gbm.py`: one LightGBM model fitted jointly on all the series it is given (global across them), direct
+  multi-horizon (horizon is a feature), on targets scaled by each series' recent level. In the pipeline
+  every recipe member is fitted only on the series routed to it (`RecipeForecaster`), so in the production
+  recipe LightGBM is trained on the erratic series alone (437 of the 2,500 VN1 development series; in a
+  small catalogue possibly only a handful, with the same hyperparameters, e.g. `min_data_in_leaf` 100 and
+  400 trees). The variant was selected in development with LightGBM trained on all series
+  (`research/experiments/vn1_dev.py` backtests each model on the whole panel); the recipe rebuilt from
+  those all-series members scored erratic RMSSE 0.904 (research/results/foundation/SUMMARY.md), the
+  pipeline run with erratic-only training 0.898 (research/results/vn1/DEV_SUMMARY.md). Behaviour on
+  catalogues with very few erratic series is untested. Features are computed at the origin only: lags,
   rolling means and standard deviations, zero share, weeks since last sale, ADI and CV², history length,
   week of year of the target week, same week last year, price relative to its recent average when prices
   exist, and optional static categoricals (`static_*` columns). Training examples come from many past
   origins whose target weeks end at or before the fit origin. Objective, features and hyperparameters are
   chosen in the research phase and fixed in the production recipe.
-- `ensemble.py`: weighted mean of member forecasts.
+- `ensemble.py`: `weighted_mean` of member forecasts, used by `RecipeForecaster` for combined routes.
 
 ### calibration
 
@@ -153,10 +169,14 @@ Uncertainty is added the same way to every point model, from that model's own ba
    and steps). This deliberately deviates from the plain scale rule. A series whose scale was tiny at its
    origin (it had not sold lately) can produce an error of hundreds or thousands of scales. Reused for a
    normal series, such a vector gave SKUs whose mean cover demand exceeded their 95th percentile (product bug
-   ML-1). The cap fixes this: at phase 1 of the VN1 study the largest ratio of a SKU's mean 13-week path sum
-   to its point-forecast sum falls from 581 to 225, and the count of SKUs whose mean exceeds their 95th
-   percentile from 1 to 0. Interval coverage moves by at most 0.7 points, and SQL of sums is reliably better
-   (research/results/calibration/SUMMARY.md).
+   ML-1). Measured at phase 1 of the VN1 study (2,500 series, research/results/calibration/recalibration.json,
+   `product_bug_phase1_sum13` and `comparisons.cap99_vs_baseline`): the count of SKUs whose mean 13-week path
+   sum exceeds its 95th percentile falls from 1 to 0, so ML-1 as defined is fixed, but it concerned 1 SKU in
+   2,500. Large ratios remain: the largest ratio of a SKU's mean 13-week path sum to its point-forecast sum
+   falls from 581 to 225 (99th percentile from 15.0 to 6.1). Interval coverage moves by at most 0.7 points.
+   Paired SQL (cap minus no cap) is reliably better for the 8- and 13-week sums (-0.0011 [-0.0013, -0.0008]
+   and -0.0037 [-0.0046, -0.0029]), unchanged for the 4-week sum (-0.000009 [-0.000026, +0.000009]) and
+   negligibly better for single weeks (-0.000005 [-0.000013, -0.0000004]).
 4. Sample paths for a production forecast: `max(0, yhat + s_i * e)` for `n_sample_paths` vectors drawn with
    replacement from the series' pool. Lead-time sums, and so every inventory decision, are read from these
    paths. Paths are never recalibrated.
@@ -173,10 +193,20 @@ Uncertainty is added the same way to every point model, from that model's own ba
    - Only nominal levels below `recalibrate_below` (0.5) are mapped, and never above it: q0.05, q0.1 and
      q0.25 by default. The median and upper quantiles are read at their nominal level. Below and above the
      cut the map is monotone, so quantiles stay ordered.
-   - Why the cap at 0.5: the paths' lower tail is badly under-covered (q0.05 hit 14.5% of the time), while
-     the upper quantiles are within a point of nominal. Mapping every level also lowered the median and moved
-     the upper quantiles with the season of the last backtest targets. In the production configuration that
-     made SQL reliably worse (research/results/calibration/SUMMARY.md, "Frozen configuration").
+   - Why the cap at 0.5 (amendment 1 in `research/experiments/final_config.py`; numbers in
+     research/results/calibration/recalibration_diagnostic.json and research/results/vn1/frozen_confirm.json):
+     the paths' lower tail is badly under-covered (q0.05 hit 14.8% of the time for single weeks,
+     research/results/calibration/SUMMARY.md), while the upper quantiles are within about a point of
+     nominal. On the four VN1 development folds the two-sided per-class map raised
+     single-week scaled quantile loss against nominal levels by +0.0065 [+0.0034, +0.0100]. It read the
+     median at path levels 0.30 to 0.36 at every fold. At fold 2023-01-02, whose map was fitted on
+     October-December 2022 backtest targets, it read q0.95 at path level 0.971 (pooled curve), and the
+     q0.9 and q0.95 losses rose by +0.17 and +0.23. q0.05, q0.1 and q0.25 improved at every fold, and the
+     lower-tail map lowered the loss by -0.0051 [-0.0061, -0.0042]. In the pipeline the two-sided map made
+     SQL reliably worse for weeks and all sums; the lower-tail map did not, with a mean absolute coverage
+     error of 0.9 points. The lower-tail variant was defined after the per-quantile tables had been seen,
+     so these development figures are in-sample to its selection; the VN1 final test is its first
+     out-of-sample check (research/REPORT.md).
    - The report records the mapped levels per class and aggregation.
 
 Calibration must be validated out of sample: residual pools from earlier origins, coverage measured on a
@@ -186,8 +216,15 @@ pooled actual falls in the scored weeks; targets without such an origin are not 
 weeks apart, weeks 13 and the 13-week sum are not). Coverage uses the randomized PIT (`pit_hits`), so ties
 at a quantile (zero demand at a zero quantile) count in proportion; the closed (`y <= q`) and open
 (`y < q`) conventions are reported next to it. With recalibration, the pipeline's coverage check at the last
-backtest origin uses a map estimated only from rows whose weeks end by that origin. A quantile read at level
-`l` counts `pit_hits(F(y-), F(y), l)`.
+backtest origin uses a map estimated only from rows whose weeks end by that origin, with the structure of
+the published map (`fit_quantile_map(..., like=production_map)`): the same class curves and pooled
+fallbacks, each estimated from however many rows end by the origin, so the check validates the map
+configuration that is published even when a class (or a small catalogue) has enough rows for the published
+map but not for the check (with the defaults about a third as many single-week rows end by the last
+origin). Those curves rest on fewer rows than the published ones, so the check is noisier. A published
+curve with no rows by the last origin falls back to the pooled curve or the identity; the report's
+`coverage_map_matches_production` says whether the structures agree. A quantile read at level `l` counts
+`pit_hits(F(y-), F(y), l)`.
 
 ### inventory
 
@@ -226,8 +263,9 @@ The registry's `lightgbm` uses the Tweedie objective with price features and no 
    levels (`config.recalibrate`, per class when `config.recalibration_by_class`). Check coverage out of
    sample at the last backtest origin.
 6. Return forecasts, paths, the series report and a JSON report. Under `calibration` the report also holds
-   `residual_cap_quantile`, `residual_cap` and `recalibration` (mapped levels per aggregation and class, rows
-   per curve, `mapped_below`).
+   `residual_cap_quantile`, `residual_cap`, `recalibration` (mapped levels per aggregation and class, rows
+   per curve, `mapped_below`), `coverage_recalibration` (the same for the map the coverage check used) and
+   `coverage_map_matches_production`.
 
 `progress(stage, fraction)` is called between stages; it may raise to cancel the run.
 

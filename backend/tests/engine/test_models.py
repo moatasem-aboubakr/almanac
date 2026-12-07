@@ -8,7 +8,7 @@ from statsforecast.models import AutoETS
 from almanac.engine.models import registry
 from almanac.engine.models.base import history_matrix, prediction_frame, prediction_matrix
 from almanac.engine.models.baselines import MovingAverage, Naive, SeasonalNaive, Zero
-from almanac.engine.models.ensemble import Ensemble, weighted_mean
+from almanac.engine.models.ensemble import weighted_mean
 from almanac.engine.models.registry import ModelSettings, build_model, model_names, register
 from almanac.engine.models.statistical import StatsForecastModel
 
@@ -159,12 +159,3 @@ def test_weighted_mean() -> None:
     np.testing.assert_allclose(weighted_mean(members, per_series), [[2.0, 4.0], [4.0, 4.0]])
     with pytest.raises(ValueError, match="non-negative"):
         weighted_mean(members, [1.0, -1.0])
-
-
-def test_ensemble_combines_members() -> None:
-    panel = panel_from({"a": [2.0, 4.0, 6.0, 8.0]})
-    ensemble = Ensemble([(Naive(), 1.0), (MovingAverage(4), 1.0)])
-    assert ensemble.name == "1*naive+1*ma4"
-    assert forecasts(ensemble, panel, 2) == {"a": [6.5, 6.5]}
-    with pytest.raises(ValueError, match="positive"):
-        Ensemble([(Naive(), 0.0)])

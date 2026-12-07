@@ -93,6 +93,7 @@ export function Replenishment() {
           dataEnd={query.data.forecast.data_end}
           base={base}
           canUpload={can(org, "write_data")}
+          demoData={query.data.forecast.demo_data}
         />
       ) : null}
       <SkippedSkusNotice skipped={skipped} skuHref={skuHref} />

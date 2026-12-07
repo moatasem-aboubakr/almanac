@@ -20,9 +20,9 @@ Candidates (12 engine configurations, plus the official benchmark policy as a re
 
 * recipe: ``vn1`` (the VN1 development recipe) or ``interim`` (``engine.pipeline.INTERIM_RECIPE``);
 * censoring: ``sales`` (out-of-stock weeks used as recorded, no in-stock flags passed to the engine) or
-  ``impute`` (``engine.censoring.impute_censored``, half-width 6 weeks; the flags are also passed, so
+  ``impute`` (``research.lib.censoring.impute_censored``, half-width 6 weeks; the flags are also passed, so
   LightGBM drops censored target weeks);
-* seasonality: ``none`` (the panel as it is) or ``pooled`` (``engine.seasonality``: one factor per ISO
+* seasonality: ``none`` (the panel as it is) or ``pooled`` (``research.lib.seasonality``: one factor per ISO
   week from the training panel, the panel divided by it before forecasting and the sample paths multiplied
   by the factors of the forecast weeks). Added after the first development replay (``vn1-sales-none``,
   both methods far above the benchmark) showed the recipe missing the November-December peaks and the
@@ -72,12 +72,11 @@ mpl.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+
 from almanac.engine.calendar import regularize
-from almanac.engine.censoring import impute_censored
 from almanac.engine.inventory import recommend
 from almanac.engine.metrics import bootstrap_ci, mean_statistic
 from almanac.engine.pipeline import INTERIM_RECIPE, Recipe, forecast
-from almanac.engine.seasonality import deseasonalize, pooled_seasonal_factors, seasonal_multipliers
 from almanac.engine.types import (
     IN_STOCK,
     PERIOD,
@@ -86,8 +85,18 @@ from almanac.engine.types import (
     ForecastConfig,
     StockPosition,
 )
-from research.common import BOOTSTRAP_RESAMPLES, RESULTS, ROOT, paired_difference, timed, write_result
+from research.common import (
+    BOOTSTRAP_RESAMPLES,
+    RESULTS,
+    ROOT,
+    _json_default,
+    paired_difference,
+    timed,
+    write_result,
+)
 from research.experiments import vn1_dev
+from research.lib.censoring import impute_censored
+from research.lib.seasonality import deseasonalize, pooled_seasonal_factors, seasonal_multipliers
 
 RAW = ROOT / "data" / "raw" / "vn2"
 CACHE = ROOT / ".cache" / "vn2"
@@ -306,7 +315,8 @@ def dev_inputs() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame
 
     def mean13(end: pd.Timestamp) -> pd.Series:
         weeks = [c for c in sales.columns if end - pd.Timedelta(weeks=12) <= pd.Timestamp(c) <= end]
-        return sales[weeks].mean(axis=1)
+        level: pd.Series = sales[weeks].mean(axis=1)
+        return level
 
     official_level = float(mean13(WEEK_0).sum())
     level = mean13(DEV_START)
@@ -415,7 +425,7 @@ def outcome(frame: pd.DataFrame) -> dict[str, Any]:
         "fill_rate": sales / (sales + missed) if sales + missed > 0 else 1.0,
         "average_end_inventory_per_week": float(frame.groupby("week")["end_inventory"].sum().mean()),
         "weekly": {
-            int(w): {"holding": float(r["holding"]), "shortage": float(r["shortage"])}
+            int(str(w)): {"holding": float(r["holding"]), "shortage": float(r["shortage"])}
             for w, r in weekly.iterrows()
         },
     }
@@ -455,10 +465,11 @@ def factor_comparisons(costs: Mapping[str, pd.Series]) -> dict[str, dict[str, fl
     return out
 
 
-def summarize_dev() -> None:
+def dev_payload() -> dict[str, Any]:
+    """The development record (``dev.json`` without its environment), computed from the replay caches."""
     frame = scored(load_dev(), SETUP_WEEKS + 1)
-    costs = {name: per_series_cost(rows) for name, rows in frame.groupby("candidate", sort=True)}
-    results = {name: outcome(rows) for name, rows in frame.groupby("candidate", sort=True)}
+    costs = {str(name): per_series_cost(rows) for name, rows in frame.groupby("candidate", sort=True)}
+    results = {str(name): outcome(rows) for name, rows in frame.groupby("candidate", sort=True)}
     timings = {
         name: json.loads((CACHE / f"dev__{name}.json").read_text())
         for name in (*(v.name for v in VARIANTS), BENCHMARK)
@@ -467,36 +478,49 @@ def summarize_dev() -> None:
     sales, in_stock, _, initial = dev_inputs()
     flags = to_panel(sales, in_stock, "impute")
     in_dev = flags[PERIOD] > DEV_START
-    write_result(
-        "vn2/dev",
-        {
-            "description": (
-                f"Development replay of {DEV_WEEKS} weeks ({dev_week(1)} to {dev_week(DEV_WEEKS)}), "
-                f"orders 1..{DEV_ORDERS}, scored weeks {SETUP_WEEKS + 1}..{DEV_WEEKS}, all 599 series, "
-                "official play_week arithmetic, demand = recorded sales."
-            ),
-            "config": {
-                "forecast": {"horizon": CONFIG.horizon, "n_sample_paths": CONFIG.n_sample_paths, "seed": 0},
-                "lead_time": LEAD_TIME,
-                "review_period": REVIEW_PERIOD,
-                "holding_cost": HOLDING_COST,
-                "shortage_cost": SHORTAGE_COST,
-                "critical_fractile": CRITICAL_FRACTILE,
-                "impute_half_width": IMPUTE_HALF_WIDTH,
-            },
-            "initial_state_units": {c: int(initial[c].sum()) for c in STATE_COLUMNS},
-            "out_of_stock_share": {
-                "all_history": float((~flags[IN_STOCK]).mean()),
-                "dev_weeks": float((~flags.loc[in_dev, IN_STOCK]).mean()),
-            },
-            "selection_rule": f"lowest total development cost among the {len(CANDIDATES)} engine candidates",
-            "ranking": ranking,
-            "selected": ranking[0],
-            "candidates": results,
-            "comparisons": factor_comparisons(costs),
-            "timings_seconds": timings,
+    payload = {
+        "description": (
+            f"Development replay of {DEV_WEEKS} weeks ({dev_week(1)} to {dev_week(DEV_WEEKS)}), "
+            f"orders 1..{DEV_ORDERS}, scored weeks {SETUP_WEEKS + 1}..{DEV_WEEKS}, all 599 series, "
+            "official play_week arithmetic, demand = recorded sales."
+        ),
+        "config": {
+            "forecast": {"horizon": CONFIG.horizon, "n_sample_paths": CONFIG.n_sample_paths, "seed": 0},
+            "lead_time": LEAD_TIME,
+            "review_period": REVIEW_PERIOD,
+            "holding_cost": HOLDING_COST,
+            "shortage_cost": SHORTAGE_COST,
+            "critical_fractile": CRITICAL_FRACTILE,
+            "impute_half_width": IMPUTE_HALF_WIDTH,
         },
-    )
+        "initial_state_units": {c: int(initial[c].sum()) for c in STATE_COLUMNS},
+        "out_of_stock_share": {
+            "all_history": float((~flags[IN_STOCK]).mean()),
+            "dev_weeks": float((~flags.loc[in_dev, IN_STOCK]).mean()),
+        },
+        "selection_rule": f"lowest total development cost among the {len(CANDIDATES)} engine candidates",
+        "ranking": ranking,
+        "selected": ranking[0],
+        "candidates": results,
+        "comparisons": factor_comparisons(costs),
+        "timings_seconds": timings,
+    }
+    return payload
+
+
+def summarize_dev() -> None:
+    payload = dev_payload()
+    ranking, results = payload["ranking"], payload["candidates"]
+    if FROZEN.exists() and (OUT / "dev.json").exists():
+        # The freeze read dev.json: after it the record is write-once. The selection was rewritten once
+        # after the final test, with an identical payload (research/results/vn2/record_check.json).
+        stored = json.loads((OUT / "dev.json").read_text())
+        stored.pop("environment", None)
+        if json.loads(json.dumps(payload, default=_json_default)) != stored:
+            raise SystemExit("dev.json was frozen with a different payload: not overwriting it")
+        print("dev.json unchanged since the freeze: not rewritten", flush=True)
+    else:
+        write_result("vn2/dev", payload)
     print(
         "dev ranking:", ", ".join(f"{c} {results[c]['total_cost']['value']:.1f}" for c in ranking), flush=True
     )
@@ -564,7 +588,7 @@ def run_final() -> None:
             "fill_rate": result["fill_rate"],
             "average_end_inventory_per_week": result["average_end_inventory_per_week"],
             "weekly": {
-                int(w): {"holding": float(r["Holding Cost"]), "shortage": float(r["Shortage Cost"])}
+                int(str(w)): {"holding": float(r["Holding Cost"]), "shortage": float(r["Shortage Cost"])}
                 for w, r in weekly.iterrows()
             },
             "units_ordered": [int(o.sum()) for o in orders],
@@ -705,6 +729,205 @@ def reading(dev: Mapping[str, Any], final: Mapping[str, Any] | None) -> list[str
     return lines
 
 
+def optional_result(name: str) -> dict[str, Any] | None:
+    path = OUT / f"{name}.json"
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+def verdict(d: Mapping[str, float]) -> str:
+    if d["ci_low"] > 0:
+        return "reliably higher"
+    if d["ci_high"] < 0:
+        return "reliably lower"
+    return "not reliably different"
+
+
+def provenance(dev: Mapping[str, Any], final: Mapping[str, Any] | None) -> list[str]:
+    """Which configuration and engine produced each VN2 number in this summary."""
+    engine = dev["environment"].get("engine_version", "1.0.0")
+    commit = dev["environment"]["git_commit"]
+    frozen = json.loads(FROZEN.read_text()) if FROZEN.exists() else None
+    recheck = optional_result("engine_1_1_0_recheck")
+    production = optional_result("production_config_check")
+    lines = [
+        "## Which configuration produced which number",
+        "",
+        "Every engine policy below uses `lost_sales=True`, lead time 2 and review period 1. Only the row "
+        "marked **the production configuration** is what production runs (engine 1.1.0 defaults); the row "
+        "after it orders from the same paths with a method the product does not offer. Every pre-registered "
+        f"and development number is engine {engine} (git {commit}), before the 1.1.0 freeze.",
+        "",
+        "| Number | Policy | Engine | Status |",
+        "|---|---|---|---|",
+    ]
+    if final is not None and frozen is not None:
+        lines.append(
+            f"| Official {money(final['official']['official_score'])} EUR | `{frozen['candidate']}`: interim "
+            f"recipe (AutoETS / TSB / MA13), {frozen['seasonality']} seasonality around `forecast()`, "
+            f"{frozen['censoring']} as demand (no in-stock flags), horizon {frozen['forecast_horizon']}, "
+            f"{frozen['method']} method | {engine} | pre-registered H5 result (frozen before the test) |"
+        )
+        lines.append(
+            f"| Post-freeze table (official rounds) | the 12 research candidates (recipe x censoring x "
+            f"seasonality x method), horizon {CONFIG.horizon} | {engine} | post-freeze, used for no choice |"
+        )
+    lines.append(f"| Development table | the same 12 candidates | {engine} | every choice made here |")
+    if recheck is not None:
+        lines.append(
+            f"| Official {money(recheck['engine_1_1_0']['official_score'])} EUR | the frozen policy "
+            "unchanged "
+            f"| {recheck['engine_version']} | post hoc (`engine_1_1_0_recheck.json`) |"
+        )
+    if production is not None:
+        configuration = production["configuration"]
+        official = production["official"]["policies"]
+        development = production["development"]["candidates"]
+        lines += [
+            f"| Official {money(official['production-fractile']['official_score'])} EUR; development "
+            f"{money(development['production-fractile']['total_cost']['value'])} | **the production "
+            "configuration**: `forecast(panel, ForecastConfig())` (production recipe, horizon "
+            f"{configuration['forecast_config']['horizon']}, no seasonality, sales as demand with the "
+            "in-stock flags), quantile method at service level "
+            f"{configuration['positions']['service_level']:.3f} (the critical fractile; production passes "
+            f"no costs) | {configuration['engine_version']} | post hoc (`production_config_check.json`) |",
+            f"| Official {money(official['production-paths-cost']['official_score'])} EUR; development "
+            f"{money(development['production-paths-cost']['total_cost']['value'])} | the production sample "
+            "paths with the cost method, which the product does not offer | "
+            f"{configuration['engine_version']} | post hoc, comparison only |",
+        ]
+    return [*lines, ""]
+
+
+def post_hoc(dev: Mapping[str, Any]) -> list[str]:
+    """Sections from the post-hoc result files, when present."""
+    lines: list[str] = []
+    production = optional_result("production_config_check")
+    if production is not None:
+        official = production["official"]
+        development = production["development"]
+        bench = official["policies"][BENCHMARK]["official_score"]
+        lines += [
+            "## Post hoc: the production configuration (after the final test)",
+            "",
+            "Written by `research/experiments/vn2_production.py` (`production_config_check.json`); nothing "
+            "is chosen from it and the H5 result above stands. Engine "
+            f"{production['configuration']['engine_version']}, `forecast(panel, ForecastConfig())` with the "
+            "frozen defaults and the production recipe, the panel built as the service builds it, orders "
+            "from `recommend` with a service level of 1/1.2 (production never passes costs). Orders under "
+            "`orders_production_config/`.",
+            "",
+            "| Policy (official rounds) | Official score | Minus benchmark, paired [95% CI] | Fill rate | "
+            "Avg end stock |",
+            "|---|---|---|---|---|",
+        ]
+        paired = official["paired_total_differences_weeks_3_8"]
+        for name, block in official["policies"].items():
+            key = f"{name} minus benchmark"
+            diff = with_ci(paired[key], "total_difference") if key in paired else "-"
+            if name.startswith("interim-sales-pooled-cost"):
+                diff = with_ci(final_frozen_minus_benchmark(), "total_difference")
+            lines.append(
+                f"| {name} | {money(block['official_score'])} | {diff} | {block['fill_rate']:.3f} | "
+                f"{block['average_end_inventory_per_week']:,.0f} |"
+            )
+        lines += ["", f"Benchmark {money(bench)}; leaderboard 1st 3,763.2, 5th 3,824.4.", ""]
+        lines += [
+            f"- {label}: {with_ci(d, 'total_difference')} EUR ({verdict(d)})." for label, d in paired.items()
+        ]
+        lines += [
+            "",
+            "Development replay (the replay above, weeks 3-26; the last three rows are the cached "
+            "engine-1.0.0 "
+            "replays):",
+            "",
+            "| Policy | Cost weeks 3-26 [95% CI] | Fill rate | Avg end stock |",
+            "|---|---|---|---|",
+        ]
+        for name, c in development["candidates"].items():
+            lines.append(
+                f"| {name} | {with_ci(c['total_cost'])} | {c['fill_rate']:.3f} | "
+                f"{c['average_end_inventory_per_week']:,.0f} |"
+            )
+        lines.append("")
+        dev_paired = development["paired_total_differences_weeks_3_26"]
+        lines += [
+            f"- {label}: {with_ci(d, 'total_difference')} EUR ({verdict(d)})."
+            for label, d in dev_paired.items()
+        ]
+        official_gap = paired["production-fractile minus benchmark"]
+        dev_gap = dev_paired["production-fractile minus benchmark"]
+        beats = official_gap["ci_high"] < 0 and dev_gap["ci_high"] < 0
+        stock = official["policies"]["production-fractile"]["average_end_inventory_per_week"]
+        bench_stock = official["policies"][BENCHMARK]["average_end_inventory_per_week"]
+        cost_gaps = (
+            paired["production-paths-cost minus benchmark"],
+            dev_paired["production-paths-cost minus benchmark"],
+        )
+        cost_beats = any(d["ci_high"] < 0 for d in cost_gaps)
+        lines += [
+            "",
+            f"Reading: the production configuration {'beats' if beats else 'does not beat'} the benchmark on "
+            f"VN2 (official rounds {with_ci(official_gap, 'total_difference')} EUR, {verdict(official_gap)}; "
+            f"development {with_ci(dev_gap, 'total_difference')} EUR, {verdict(dev_gap)}). Its average end "
+            f"stock over the official weeks is {stock:,.0f} units against the benchmark's "
+            f"{bench_stock:,.0f}. The H5 result above is evidence for the frozen research policy (interim "
+            "recipe, pooled seasonality, cost method, engine 1.0.0), not for the configuration that ships. "
+            "The cost method on the same paths is cheaper than the service-level quantile on both replays; "
+            "against the benchmark "
+            f"it is {verdict(cost_gaps[0])} on the official rounds and {verdict(cost_gaps[1])} on development"
+            f"{' (better on at least one)' if cost_beats else ''}.",
+            "",
+        ]
+    records = optional_result("record_check")
+    if records is not None:
+        stamps = records["result_timestamps"]
+        caches = records["dev_cache_modified"]
+        shift = records["seasonal_factor_shift_at_internal_origins"]
+        lines += [
+            "## Record integrity: dev.json was rewritten after the final test",
+            "",
+            f"`dev.json` carries the timestamp {stamps['dev.json']}, later than `final.json` "
+            f"({stamps['final.json']}) and `frozen_policy.json` ({stamps['frozen_policy.json']}). "
+            "`vn2.py dev` "
+            "was run again after the final test: with every variant cached, `run_dev` skips the replays and "
+            "`summarize_dev` rewrote `dev.json` from the caches, and `write_result` stamps a new environment "
+            "(SUMMARY.md and the figures were regenerated at the same minute, file times in "
+            "`record_check.json`). The rewrite changed nothing else: the last dev cache was written at "
+            f"{max(caches.values())}, before the freeze; recomputing the record from the caches gives the "
+            f"same payload ({records['dev_json_payload_equals_recomputation_from_caches']}); its selection "
+            f"`{records['dev_json_selected']}` is the frozen candidate, and the development cost "
+            "`frozen_policy.json` recorded equals it "
+            f"({records['frozen_development_total_cost_equals_dev_json']}). SHA-256 of dev.json: "
+            f"`{records['dev_json_sha256']}`. Since then `summarize_dev` does not "
+            "rewrite `dev.json` once `frozen_policy.json` exists (it stops if the payload would differ), and "
+            "every result records the engine version.",
+            "",
+            "## The engine's internal backtest and the round's data",
+            "",
+            "Each policy is given only the sales up to the week before its order (`vn2_play` passes "
+            "`Week k-1 - Sales`; the development replay passes the columns up to dev week k-1), so no week "
+            "after a decision reaches it and every score above is out of sample. Inside a round, the "
+            "`impute` candidates impute and the `pooled` candidates compute seasonal factors on the whole "
+            "round panel before calling `forecast()`, so the engine's internal backtest at T-3, T-7, "
+            "T-11 and T-15 fits and scores values transformed with weeks up to T, against ENGINE_SPEC "
+            "rule 1. "
+            "For the frozen candidate (no imputation) the seasonal factors of the weeks those backtests use "
+            f"move by up to {shift['max']:.1%} (mean over weeks at most {shift['largest_mean']:.1%}) when "
+            "estimated from the data cut at the internal origin (`record_check.json`). The residual pools, "
+            "and so the cost-method orders, may be slightly too confident; the effect on cost was not "
+            "measured. No test week enters a decision, so the pre-registered score was not re-run. The "
+            "production configuration has no such step: `forecast()` receives the round panel unchanged.",
+            "",
+        ]
+    return lines
+
+
+def final_frozen_minus_benchmark() -> dict[str, float]:
+    final = json.loads((OUT / "final.json").read_text())
+    result: dict[str, float] = final["frozen_minus_benchmark_paired"]
+    return result
+
+
 def write_summary() -> None:
     dev = json.loads((OUT / "dev.json").read_text())
     final = json.loads((OUT / "final.json").read_text()) if (OUT / "final.json").exists() else None
@@ -717,7 +940,10 @@ def write_summary() -> None:
         "Policy: `engine.pipeline.forecast` (horizon 3, 1,000 sample paths, seed 0) then",
         "`engine.inventory.recommend` with `StockPosition(lost_sales=True, lead_time=2, review_period=1)`,",
         "on hand = End Inventory, on order = In Transit W+1 (week 1) and W+2 (week 2).",
+        f"Engine {dev['environment'].get('engine_version', '1.0.0')} for the H5 result, the post-freeze "
+        "table and the development replay; the production configuration differs (next section).",
         "",
+        *provenance(dev, final),
     ]
     if final is not None:
         o, bench = final["official"], final["benchmark_reproduced"]
@@ -794,6 +1020,7 @@ def write_summary() -> None:
     for label, d in dev["comparisons"].items():
         lines.append(f"| {label} | {with_ci(d, 'total_difference')} |")
     lines += ["", "![dev cost](dev_cost.png)", ""]
+    lines += post_hoc(dev)
     (OUT / "SUMMARY.md").write_text("\n".join(lines))
 
 

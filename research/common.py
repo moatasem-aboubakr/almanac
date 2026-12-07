@@ -19,6 +19,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from almanac.engine import ENGINE_VERSION
 from almanac.engine.types import PERIOD, SERIES
 
 ROOT = Path(__file__).resolve().parent
@@ -104,7 +105,8 @@ def paired_difference(
 
 
 def environment() -> dict[str, Any]:
-    """Hardware, software versions, git commit and machine load, recorded with every result."""
+    """Hardware, software versions, git commit, engine version and machine load, recorded with every result
+    (results written before engine 1.1.0 was frozen carry no engine version)."""
     packages = ("numpy", "pandas", "scipy", "statsforecast", "lightgbm", "torch", "chronos-forecasting")
     versions = {}
     for package in packages:
@@ -113,7 +115,11 @@ def environment() -> dict[str, Any]:
         except metadata.PackageNotFoundError:
             continue
     commit = subprocess.run(
-        ["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=False  # noqa: S607
+        ["git", "rev-parse", "--short", "HEAD"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
     ).stdout.strip()
     return {
         "timestamp": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -124,6 +130,7 @@ def environment() -> dict[str, Any]:
         "python": platform.python_version(),
         "packages": versions,
         "git_commit": commit,
+        "engine_version": ENGINE_VERSION,
         "load_average": list(os.getloadavg()),
     }
 
@@ -172,7 +179,12 @@ def series_sample(panel: pd.DataFrame, n: int, *, seed: int = 0) -> Sequence[str
 
 
 VN1_SUBSAMPLE_SIZE = 2500
-LIGHT_ENV = {"OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1", "NUMBA_NUM_THREADS": "1"}
+LIGHT_ENV = {
+    "OMP_NUM_THREADS": "1",
+    "OPENBLAS_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1",
+    "NUMBA_NUM_THREADS": "1",
+}
 """Thread limits for every research run: this work runs on a shared laptop at low priority (``nice``)."""
 
 

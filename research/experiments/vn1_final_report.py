@@ -9,7 +9,7 @@ cached by ``vn1_final.py`` for the failure-case figure.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from typing import Any
 
 import matplotlib as mpl
@@ -18,6 +18,7 @@ mpl.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+
 from almanac.engine.types import PERIOD, SERIES, TARGET
 from research.common import RESULTS, ROOT, VN1_FINAL_ORIGIN, load_vn1_final, write_result
 
@@ -27,7 +28,13 @@ TEXT = "#191919"
 MUTED = "#666666"
 GRID = "#e5e5e5"
 BLUE, ORANGE, AQUA, YELLOW, MAGENTA, GREEN, VIOLET = (
-    "#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2",
+    "#257de0",
+    "#f47230",
+    "#00b894",
+    "#f2a600",
+    "#ee7fac",
+    "#008a17",
+    "#6a4ce2",
 )
 GRAY = "#9c9c9c"
 TARGETS = ("weeks", "sum4", "sum8", "sum13")
@@ -76,12 +83,16 @@ def figure_models(final: Mapping[str, Any]) -> None:
     models = final["post_freeze"]["models"]
     names = sorted(models, key=lambda n: models[n]["overall"]["rmsse"]["value"], reverse=True)
     fig, axes = plt.subplots(1, 2, figsize=(10, 0.27 * len(names) + 1.4), sharey=True)
-    for ax, metric, title in zip(axes, ("rmsse", "vn1"), ("RMSSE (mean over series)", "VN1 score (pooled)"), strict=True):
+    for ax, metric, title in zip(
+        axes, ("rmsse", "vn1"), ("RMSSE (mean over series)", "VN1 score (pooled)"), strict=True
+    ):
         for i, name in enumerate(names):
             e = models[name]["overall"][metric]
             _, color = family(name)
             ax.plot([e["ci_low"], e["ci_high"]], [i, i], color=color, linewidth=2, solid_capstyle="round")
-            ax.plot(e["value"], i, "o", color=color, markersize=6, markeredgecolor="white", markeredgewidth=1.5)
+            ax.plot(
+                e["value"], i, "o", color=color, markersize=6, markeredgecolor="white", markeredgewidth=1.5
+            )
         ax.set_title(title, fontsize=9, loc="left", color=TEXT)
         ax.grid(axis="x", color=GRID, linewidth=0.8)
         style(ax)
@@ -98,7 +109,10 @@ def figure_models(final: Mapping[str, Any]) -> None:
     fig.legend(handles=handles, frameon=False, fontsize=8, loc="lower center", ncol=len(handles))
     fig.suptitle(
         "VN1 phase 2 (final test), 2,500-series subsample: every candidate, POST-FREEZE (95% bootstrap CI)",
-        fontsize=10, x=0.01, ha="left", color=TEXT,
+        fontsize=10,
+        x=0.01,
+        ha="left",
+        color=TEXT,
     )
     fig.tight_layout(rect=(0, 0.04, 1, 0.97))
     fig.savefig(OUT / "final_model_comparison.png", dpi=150)
@@ -115,8 +129,11 @@ def figure_coverage(sub: Mapping[str, Any], full: Mapping[str, Any] | None, fina
     if full is not None:
         series.append(("final test all 15,053 series, frozen", ORANGE, full["coverage"]))
     series.append(
-        ("final test subsample, engine 1.0.0 calibration (post-freeze)", AQUA,
-         final["post_freeze_calibration_subsample"]["legacy"])
+        (
+            "final test subsample, engine 1.0.0 calibration (post-freeze)",
+            AQUA,
+            final["post_freeze_calibration_subsample"]["legacy"],
+        )
     )
     cats = [(t, lv) for t in TARGETS for lv in LEVELS]
     fig, ax = plt.subplots(figsize=(10, 4.4))
@@ -128,16 +145,31 @@ def figure_coverage(sub: Mapping[str, Any], full: Mapping[str, Any] | None, fina
         for i, (t, lv) in enumerate(cats):
             e = cov["overall"][t][f"pit_{lv}"]
             nominal = float(lv)
-            ax.plot([i + off] * 2, [100 * e["ci_low"] - nominal, 100 * e["ci_high"] - nominal], color=color, linewidth=2)
-            ax.plot(i + off, 100 * e["value"] - nominal, "o", color=color, markersize=5,
-                    markeredgecolor="white", markeredgewidth=1.0, label=label if i == 0 else None)
+            ax.plot(
+                [i + off] * 2,
+                [100 * e["ci_low"] - nominal, 100 * e["ci_high"] - nominal],
+                color=color,
+                linewidth=2,
+            )
+            ax.plot(
+                i + off,
+                100 * e["value"] - nominal,
+                "o",
+                color=color,
+                markersize=5,
+                markeredgecolor="white",
+                markeredgewidth=1.0,
+                label=label if i == 0 else None,
+            )
     ax.set_xticks(range(len(cats)), [f"{t}\n{lv}%" for t, lv in cats], fontsize=8)
     for boundary in (2.5, 5.5, 8.5):
         ax.axvline(boundary, color=GRID, linewidth=0.8)
     ax.set_ylabel("observed minus nominal coverage (points, PIT)", fontsize=8, color=MUTED)
     ax.set_title(
         "Interval coverage of the frozen configuration (grey band: H4 tolerance of 5 points; 95% bootstrap CI)",
-        fontsize=10, loc="left", color=TEXT,
+        fontsize=10,
+        loc="left",
+        color=TEXT,
     )
     style(ax)
     ax.legend(frameon=False, fontsize=7, loc="upper center", bbox_to_anchor=(0.5, -0.16), ncol=3)
@@ -158,9 +190,23 @@ def figure_coverage_by_class(sub: Mapping[str, Any], full: Mapping[str, Any] | N
                     e = src["coverage"]["by_class"][c][t][f"pit_{lv}"]
                     x = i + (k - 0.5 * (len(sources) - 1)) * 0.3 + (j - 0.5) * 0.12
                     marker = "o" if t == "weeks" else "s"
-                    ax.plot([x, x], [100 * e["ci_low"] - float(lv), 100 * e["ci_high"] - float(lv)], color=color, linewidth=1.5)
-                    ax.plot(x, 100 * e["value"] - float(lv), marker, color=color, markersize=5, markeredgecolor="white",
-                            label=f"{label}, {'single weeks' if t == 'weeks' else '13-week sum'}" if i == 0 else None)
+                    ax.plot(
+                        [x, x],
+                        [100 * e["ci_low"] - float(lv), 100 * e["ci_high"] - float(lv)],
+                        color=color,
+                        linewidth=1.5,
+                    )
+                    ax.plot(
+                        x,
+                        100 * e["value"] - float(lv),
+                        marker,
+                        color=color,
+                        markersize=5,
+                        markeredgecolor="white",
+                        label=f"{label}, {'single weeks' if t == 'weeks' else '13-week sum'}"
+                        if i == 0
+                        else None,
+                    )
         ax.set_xticks(range(len(CLASSES)), CLASSES, fontsize=8)
         ax.set_title(f"{lv}% interval: observed minus nominal (points)", fontsize=9, loc="left", color=TEXT)
         style(ax)
@@ -184,11 +230,25 @@ def figure_leaderboard(full: Mapping[str, Any]) -> None:
             ci = official["score_ci_bootstrap_over_series"]
             ax.plot([100 * ci["ci_low"], 100 * ci["ci_high"]], [i, i], color=BLUE, linewidth=2)
         ax.plot(100 * value, i, "o", color=color, markersize=7, markeredgecolor="white", markeredgewidth=1.5)
-        ax.text(100 * value + (0 if ours else 0.6), i + (0.3 if ours else 0), f"{100 * value:.2f}%",
-                va="bottom" if ours else "center", ha="center" if ours else "left", fontsize=8, color=TEXT)
+        ax.text(
+            100 * value + (0 if ours else 0.6),
+            i + (0.3 if ours else 0),
+            f"{100 * value:.2f}%",
+            va="bottom" if ours else "center",
+            ha="center" if ours else "left",
+            fontsize=8,
+            color=TEXT,
+        )
     ax.set_yticks(range(len(rows)), [r[0] for r in rows], fontsize=8)
-    ax.set_xlabel("VN1 phase 2 score, MAE% + |Bias%| (lower is better; official vn1_score.py)", fontsize=8, color=MUTED)
-    ax.set_title("VN1 final ranking and the frozen Almanac forecast (all 15,053 series)", fontsize=10, loc="left", color=TEXT)
+    ax.set_xlabel(
+        "VN1 phase 2 score, MAE% + |Bias%| (lower is better; official vn1_score.py)", fontsize=8, color=MUTED
+    )
+    ax.set_title(
+        "VN1 final ranking and the frozen Almanac forecast (all 15,053 series)",
+        fontsize=10,
+        loc="left",
+        color=TEXT,
+    )
     ax.grid(axis="x", color=GRID, linewidth=0.8)
     style(ax)
     fig.tight_layout()
@@ -208,20 +268,29 @@ def figure_failures(failures: Mapping[str, Any]) -> None:
         f = forecasts.loc[forecasts[SERIES] == sid]
         ax.plot(h[PERIOD], h[TARGET], color=GRAY, linewidth=1.5, label="history (phases 0-1)")
         ax.plot(a[PERIOD], a[TARGET], color=TEXT, linewidth=2, label="phase 2 actual")
-        ax.fill_between(f[PERIOD], f["q0.1"], f["q0.9"], color=BLUE, alpha=0.18, linewidth=0, label="80% interval")
+        ax.fill_between(
+            f[PERIOD], f["q0.1"], f["q0.9"], color=BLUE, alpha=0.18, linewidth=0, label="80% interval"
+        )
         ax.plot(f[PERIOD], f["mean"], color=BLUE, linewidth=2, label="frozen forecast")
         entry = next(e for e in failures["largest_abs_error"] if e[SERIES] == sid)
         ax.set_title(
             f"{sid} ({entry['class']}, {entry['model']}): {100 * entry['share_of_total_abs_error']:.1f}% of all |error|",
-            fontsize=8, loc="left", color=TEXT,
+            fontsize=8,
+            loc="left",
+            color=TEXT,
         )
         ax.axvline(VN1_FINAL_ORIGIN, color=GRAY, linewidth=0.8, linestyle=(0, (3, 3)))
         ax.grid(axis="y", color=GRID, linewidth=0.8)
         style(ax)
         ax.tick_params(axis="x", labelsize=7)
     axes[0, 0].legend(frameon=False, fontsize=7, loc="upper left")
-    fig.suptitle("VN1 phase 2: the four series with the largest absolute error of the frozen forecast",
-                 fontsize=10, x=0.01, ha="left", color=TEXT)
+    fig.suptitle(
+        "VN1 phase 2: the four series with the largest absolute error of the frozen forecast",
+        fontsize=10,
+        x=0.01,
+        ha="left",
+        color=TEXT,
+    )
     fig.tight_layout()
     fig.savefig(OUT / "final_failure_cases.png", dpi=150)
     plt.close(fig)
@@ -279,7 +348,9 @@ def coverage_lines(result: Mapping[str, Any]) -> list[str]:
     for c in CLASSES:
         b = cov["by_class"][c]
         n = b["weeks"]["pit_80"]["n_series"]
-        cells = [f"{100 * b[t]['pit_80']['value']:.1f} / {100 * b[t]['pit_90']['value']:.1f}" for t in TARGETS]
+        cells = [
+            f"{100 * b[t]['pit_80']['value']:.1f} / {100 * b[t]['pit_90']['value']:.1f}" for t in TARGETS
+        ]
         lines.append(f"| {c} | {n} | " + " | ".join(cells) + " |")
     hits = cov["quantile_hit_rates"]
     lines += [
@@ -288,12 +359,19 @@ def coverage_lines(result: Mapping[str, Any]) -> list[str]:
         "",
         "| " + " | ".join(hits["weeks"]) + " |",
         "|---" * len(hits["weeks"]) + "|",
-        "| " + " | ".join(f"{100 * hits['weeks'][q]['pit']:.1f} / {100 * hits['sum13'][q]['pit']:.1f}" for q in hits["weeks"]) + " |",
+        "| "
+        + " | ".join(
+            f"{100 * hits['weeks'][q]['pit']:.1f} / {100 * hits['sum13'][q]['pit']:.1f}"
+            for q in hits["weeks"]
+        )
+        + " |",
     ]
     return lines
 
 
-def write_summary(sub: Mapping[str, Any], full: Mapping[str, Any] | None, final: Mapping[str, Any]) -> list[str]:
+def write_summary(
+    sub: Mapping[str, Any], full: Mapping[str, Any] | None, final: Mapping[str, Any]
+) -> list[str]:
     post = final["post_freeze"]
     lines = [
         "# Final tests",
@@ -308,7 +386,7 @@ def write_summary(sub: Mapping[str, Any], full: Mapping[str, Any] | None, final:
         "",
         "## VN1 phase 2, frozen configuration",
         "",
-        f"### (a) Fixed 2,500-series subsample (`research/results/final/vn1_frozen_subsample.json`)",
+        "### (a) Fixed 2,500-series subsample (`research/results/final/vn1_frozen_subsample.json`)",
         "",
         f"Classes at the origin: {sub['class_counts']}; models used: {sub['models_used']}; fallbacks: {sub['fallbacks']}.",
         f"Forecast wall time {sub['cost']['forecast']['seconds']} s (load {sub['cost']['forecast']['load_before']:.1f}), "
@@ -371,8 +449,17 @@ def write_summary(sub: Mapping[str, Any], full: Mapping[str, Any] | None, final:
             f"| {LABELS.get(name, name)} | {ci(o['rmsse'])} | {ci(o['mase'])} | {ci(o['vn1'])} | {ci(o['scaled_bias'])} | "
             f"{diff(m['rmsse']) if m else '-'} | {diff(m['vn1']) if m else '-'} |"
         )
-    shown = [n for n in ("FROZEN (pipeline)", post["lightgbm_variant"], "imapa", "tsb", "interim_recipe",
-                         "chronos_bolt_small_median", "chronos_2_median", "chronos_bolt_small_mean", "chronos_2_mean")]
+    shown = [
+        "FROZEN (pipeline)",
+        post["lightgbm_variant"],
+        "imapa",
+        "tsb",
+        "interim_recipe",
+        "chronos_bolt_small_median",
+        "chronos_2_median",
+        "chronos_bolt_small_mean",
+        "chronos_2_mean",
+    ]
     lines += [
         "",
         "RMSSE and scaled bias by class at the origin (post-freeze):",
@@ -384,7 +471,9 @@ def write_summary(sub: Mapping[str, Any], full: Mapping[str, Any] | None, final:
         bc = models[name]["by_class"]
         lines.append(
             f"| {LABELS.get(name, name)} | "
-            + " | ".join(f"{bc[c]['rmsse']['value']:.3f} / {bc[c]['scaled_bias']['value']:+.3f}" for c in CLASSES)
+            + " | ".join(
+                f"{bc[c]['rmsse']['value']:.3f} / {bc[c]['scaled_bias']['value']:+.3f}" for c in CLASSES
+            )
             + " |"
         )
     hyp = post["hypotheses_on_final_test"]
@@ -410,12 +499,19 @@ def write_summary(sub: Mapping[str, Any], full: Mapping[str, Any] | None, final:
         "| Configuration | weeks | sum4 | sum8 | sum13 | Coverage error mean / max | SQL weeks |",
         "|---|---|---|---|---|---|---|",
     ]
-    for name, label in (("frozen", "frozen (cap99 + lower-tail recalibration)"), ("cap99", "cap99, no recalibration"),
-                        ("legacy", "engine 1.0.0 calibration")):
+    for name, label in (
+        ("frozen", "frozen (cap99 + lower-tail recalibration)"),
+        ("cap99", "cap99, no recalibration"),
+        ("legacy", "engine 1.0.0 calibration"),
+    ):
         c = cal[name]
-        cells = [f"{100 * c['overall'][t]['pit_80']['value']:.1f} / {100 * c['overall'][t]['pit_90']['value']:.1f}" for t in TARGETS]
+        cells = [
+            f"{100 * c['overall'][t]['pit_80']['value']:.1f} / {100 * c['overall'][t]['pit_90']['value']:.1f}"
+            for t in TARGETS
+        ]
         lines.append(
-            f"| {label} | " + " | ".join(cells)
+            f"| {label} | "
+            + " | ".join(cells)
             + f" | {100 * c['mean_abs_coverage_error']:.1f} / {100 * c['max_abs_coverage_error']:.1f} | {ci(c['overall']['weeks']['sql'])} |"
         )
     failures = final.get("failure_cases_full")
@@ -478,7 +574,7 @@ def write_summary(sub: Mapping[str, Any], full: Mapping[str, Any] | None, final:
                 f"| {e[SERIES]} | {e['class']} | {e['model']} | {e['forecast_13w']:,.0f} | {e['actual_13w']:,.0f} | "
                 f"{e['sales_last_13w_before_origin']:,.0f} | {e['sales_same_13w_last_year']:,.0f} |"
             )
-    vn2 = (RESULTS / "vn2" / "engine_1_1_0_recheck.json")
+    vn2 = RESULTS / "vn2" / "engine_1_1_0_recheck.json"
     if vn2.exists():
         v = json.loads(vn2.read_text())
         d = v["engine_1_1_0_minus_benchmark_paired"]
@@ -512,14 +608,20 @@ def write_summary(sub: Mapping[str, Any], full: Mapping[str, Any] | None, final:
 
 def write_compact(sub: Mapping[str, Any], full: Mapping[str, Any] | None, final: Mapping[str, Any]) -> None:
     """``final_summary.json``: the headline numbers of every final test, each with its source file."""
+
     def keep(e: Mapping[str, float]) -> dict[str, float]:
         return {k: e[k] for k in ("value", "ci_low", "ci_high")}
 
     body: dict[str, Any] = {
         "vn1_subsample": {
             "source": "research/results/final/vn1_frozen_subsample.json",
-            **{m: keep(sub["point"]["overall"][m]) for m in ("rmsse", "mase", "vn1", "bias", "scaled_bias", "relative_bias")},
-            "coverage_pit": {t: {lv: keep(sub["coverage"]["overall"][t][f"pit_{lv}"]) for lv in LEVELS} for t in TARGETS},
+            **{
+                m: keep(sub["point"]["overall"][m])
+                for m in ("rmsse", "mase", "vn1", "bias", "scaled_bias", "relative_bias")
+            },
+            "coverage_pit": {
+                t: {lv: keep(sub["coverage"]["overall"][t][f"pit_{lv}"]) for lv in LEVELS} for t in TARGETS
+            },
             "h4_holds": sub["coverage"]["h4"]["holds"],
         },
         "post_freeze_rmsse": {
@@ -537,7 +639,9 @@ def write_compact(sub: Mapping[str, Any], full: Mapping[str, Any] | None, final:
             "score_ci": off["score_ci_bootstrap_over_series"],
             "placement": off["placement"],
             **{m: keep(full["point"]["overall"][m]) for m in ("rmsse", "mase", "vn1")},
-            "coverage_pit": {t: {lv: keep(full["coverage"]["overall"][t][f"pit_{lv}"]) for lv in LEVELS} for t in TARGETS},
+            "coverage_pit": {
+                t: {lv: keep(full["coverage"]["overall"][t][f"pit_{lv}"]) for lv in LEVELS} for t in TARGETS
+            },
             "h4_holds": full["coverage"]["h4"]["holds"],
         }
     vn2 = RESULTS / "vn2" / "engine_1_1_0_recheck.json"
@@ -549,7 +653,10 @@ def write_compact(sub: Mapping[str, Any], full: Mapping[str, Any] | None, final:
             "post_hoc_engine_1_1_0": v["engine_1_1_0"]["official_score"],
             "benchmark": v["benchmark"]["official_score"],
         }
-    body["online_retail"] = {"source": "research/results/online_retail/final.json", "note": "scored once earlier; not re-scored"}
+    body["online_retail"] = {
+        "source": "research/results/online_retail/final.json",
+        "note": "scored once earlier; not re-scored",
+    }
     write_result("final/final_summary", body)
 
 

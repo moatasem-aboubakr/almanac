@@ -425,6 +425,29 @@ def test_quantile_map_falls_back_to_pooled_then_identity() -> None:
         fit_quantile_map(rows, mapped_below=0.0)
 
 
+def test_quantile_map_like_copies_the_structure_of_another_map() -> None:
+    u = (np.arange(2000) + 0.5) / 2000
+    rows = pit_rows(u**2, u**2)
+    rows.loc[rows.index[:30], "demand_class"] = "short"
+    template = fit_quantile_map(rows, min_rows=500)  # all, smooth and lumpy; short uses the pooled curve
+    assert template.structure() == {"step": ["all", "lumpy", "smooth"]}
+    # 200 rows: the min_rows rule alone gives the identity.
+    few = rows.iloc[np.concatenate([np.arange(0, 2000, 20), np.arange(1, 2000, 20)])]
+    assert fit_quantile_map(few, min_rows=500).hit_rates == {}
+    like = fit_quantile_map(few, min_rows=500, like=template)
+    assert like.structure() == template.structure()
+    assert like.rows["step"] == {"all": 200, "lumpy": 98, "smooth": 98}  # and 4 short rows
+    assert like.levels([0.1], demand_class="short").tolist() == like.levels([0.1]).tolist()
+    # A curve of the template without rows here is left out: the class falls back to the pooled curve.
+    smooth_only = fit_quantile_map(few.loc[few["demand_class"] != "lumpy"], min_rows=500, like=template)
+    assert smooth_only.structure() == {"step": ["all", "smooth"]}
+    # No curve in the template: identity, however many rows.
+    assert fit_quantile_map(rows, min_rows=1, like=QuantileMap.identity()).hit_rates == {}
+    # by_class=False templates stay pooled even when classes have rows.
+    pooled = fit_quantile_map(rows, by_class=False, min_rows=500)
+    assert fit_quantile_map(few, min_rows=500, like=pooled).structure() == {"step": ["all"]}
+
+
 def test_quantile_map_uses_only_rows_whose_weeks_precede_the_origin() -> None:
     u = (np.arange(3000) + 0.5) / 3000
     early = pit_rows(u**2, u**2, origin_week=0, k=4)

@@ -66,6 +66,7 @@ mpl.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+
 from almanac.engine.backtest import run_backtest
 from almanac.engine.calibration import (
     ERROR,

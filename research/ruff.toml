@@ -1,0 +1,11 @@
+# Research code follows the backend's rules, with three allowances: experiment scripts write Markdown
+# reports as long string literals, environment capture runs a fixed `git rev-parse`, and the engine is
+# imported lazily where a script must not load it before the thread limits are set.
+extend = "../backend/pyproject.toml"
+
+[lint.per-file-ignores]
+"experiments/**" = ["E501", "PLR0912", "PLR0915"]
+"common.py" = ["S603", "S607", "PLC0415"]
+
+[lint.isort]
+known-first-party = ["almanac", "research"]

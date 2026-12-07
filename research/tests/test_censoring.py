@@ -4,7 +4,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from almanac.engine.censoring import impute_censored
+from research.lib.censoring import impute_censored
 
 
 def panel(series: dict[str, tuple[list[float], list[bool]]]) -> pd.DataFrame:

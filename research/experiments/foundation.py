@@ -47,12 +47,13 @@ mpl.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from matplotlib.lines import Line2D
+
 from almanac.engine.backtest import run_backtest
 from almanac.engine.classify import classify
 from almanac.engine.metrics import ORIGIN, SCALE_MASE, SCALE_RMSSE, bootstrap_ci, evaluate, mean_statistic
 from almanac.engine.models.base import MEAN, STEP
 from almanac.engine.types import PERIOD, SERIES, TARGET, DemandClass, ForecastConfig, quantile_column
-from matplotlib.lines import Line2D
 from research.common import (
     BOOTSTRAP_RESAMPLES,
     HORIZON,

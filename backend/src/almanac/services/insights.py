@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from almanac.db.models import DemandDaily, ForecastRun, ForecastValue, Recommendation, RunSeries, Sku, Upload
 from almanac.errors import InvalidInput, NotFound
+from almanac.services import demo
 from almanac.services.access import OrgAccess, Permission
 from almanac.services.runs import active
 
@@ -382,16 +383,36 @@ def skipped_skus(db: Session, run: ForecastRun) -> list[dict[str, str]]:
     return sorted(rows, key=lambda row: row["sku"])
 
 
+def uses_demo_data(db: Session, org_id: uuid.UUID) -> bool:
+    """True when every completed sales upload of the organization is the bundled demo file, whose sales
+    end in December 2011: its forecasts are historical by design, not out of date."""
+    hashes = set(
+        db.scalars(
+            select(Upload.content_sha256).where(
+                Upload.org_id == org_id, Upload.kind == "sales", Upload.status == "completed"
+            )
+        )
+    )
+    return hashes == {demo.sales_sha256()}
+
+
 def recommendation_context(db: Session, run: ForecastRun | None) -> dict[str, Any]:
     """What a page of recommendations needs besides its rows: the SKUs of the run that got none
-    (``skipped``), the forecast they come from (``forecast``) and a ``warning`` when its data is stale."""
+    (``skipped``), the forecast they come from (``forecast``) and a ``warning`` when its data is stale.
+    Demo data is historical by design, so it is flagged as such instead of as stale."""
     if run is None:
         return {"skipped": [], "forecast": None, "warning": None}
     weeks = weeks_since_data_end(run.data_end)
+    demo_data = uses_demo_data(db, run.org_id)
     return {
         "skipped": skipped_skus(db, run),
-        "forecast": {"run_id": run.id, "data_end": run.data_end, "weeks_since_data_end": weeks},
-        "warning": stale_warning(run.data_end, weeks),
+        "forecast": {
+            "run_id": run.id,
+            "data_end": run.data_end,
+            "weeks_since_data_end": weeks,
+            "demo_data": demo_data,
+        },
+        "warning": None if demo_data else stale_warning(run.data_end, weeks),
     }
 
 
@@ -483,12 +504,14 @@ def overview(db: Session, access: OrgAccess) -> dict[str, Any]:
         ).where(Recommendation.run_id == run.id)
     ).one()
     weeks = weeks_since_data_end(run.data_end)
+    demo_data = uses_demo_data(db, org_id)
     result["active_run"] = {
         "id": run.id,
         "finished_at": run.finished_at,
         "data_end": run.data_end,
         "weeks_since_data_end": weeks,
-        "warning": stale_warning(run.data_end, weeks),
+        "demo_data": demo_data,
+        "warning": None if demo_data else stale_warning(run.data_end, weeks),
         "n_series": run.n_series,
         "summary": run_summary(run.report),
     }

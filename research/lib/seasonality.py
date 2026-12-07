@@ -5,6 +5,10 @@ correlation 0.04 to 0.18), but panel totals do (0.67 to 0.90). One multiplicativ
 the year, estimated from the whole panel, captures the shared shape without fitting each series' noise.
 Forecasting a deseasonalized panel and multiplying the forecast back keeps the per-series models and the
 residual pools free of the yearly peaks: an error made at a peak is not replayed in a quiet week.
+
+Research only: used around ``forecast()`` by the VN2 and VN1 experiments, never by production (on the VN1
+development folds it made the recipe worse, so the frozen configuration does not use it; ENGINE_SPEC.md).
+Moved here from ``almanac.engine.seasonality``, unchanged, after engine 1.1.0.
 """
 
 from __future__ import annotations

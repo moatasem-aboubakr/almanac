@@ -131,9 +131,9 @@ Sunday), with partial first and last weeks trimmed:
    service-level quantile of demand over lead time plus review period, or, for lost sales, covers the
    simulated cover-window shortfall; it is rounded up to the pack size and minimum order quantity.
 
-There is no separate seasonality or stock-out step in production: `engine/seasonality.py` (shared yearly
-factors) and `engine/censoring.py` (imputing out-of-stock weeks) are research options the pipeline does not
-call. Seasonal terms come only from inside the models (AutoTheta on series with two years of history,
+There is no separate seasonality or stock-out step in production: shared yearly factors and imputation of
+out-of-stock weeks were studied as research options (`research/lib/seasonality.py`, `research/lib/censoring.py`)
+and are not part of the engine. Seasonal terms come only from inside the models (AutoTheta on series with two years of history,
 LightGBM's lag features).
 
 The research report in [`research/REPORT.md`](../../research/REPORT.md) documents how the recipe was

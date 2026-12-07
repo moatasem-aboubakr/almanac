@@ -18,6 +18,7 @@ function overview(weeksSinceDataEnd: number, skipped: number): OverviewData {
       finished_at: "2026-09-14T08:00:00Z",
       data_end: "2026-09-07",
       weeks_since_data_end: weeksSinceDataEnd,
+      demo_data: false,
       n_series: 3,
       summary: null,
     },

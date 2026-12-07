@@ -313,6 +313,11 @@ class QuantileMap:
         levels: FloatArray = np.where(tau < self.mapped_below, np.minimum(inverse, self.mapped_below), tau)
         return levels
 
+    def structure(self) -> dict[str, list[str]]:
+        """The curves the map holds: for each aggregation with a curve, its class names (``all`` is the
+        pooled curve). Two maps with the same structure resolve every class to the same kind of curve."""
+        return {aggregation: sorted(curves) for aggregation, curves in sorted(self.hit_rates.items())}
+
     def to_json(self, quantiles: Sequence[float]) -> dict[str, Any]:
         """The mapped levels of ``quantiles`` per aggregation and class, and the rows behind each curve."""
         return {
@@ -344,6 +349,7 @@ def fit_quantile_map(
     min_rows: int = 500,
     grid_size: int = 1001,
     mapped_below: float = 1.0,
+    like: QuantileMap | None = None,
 ) -> QuantileMap:
     """Estimate a :class:`QuantileMap` from out-of-sample PIT rows (:func:`holdout_pits`).
 
@@ -352,6 +358,12 @@ def fit_quantile_map(
     ``before`` never sees an actual at or after it. Single weeks and sums get separate curves. A class
     gets its own curve when ``by_class`` and it has at least ``min_rows`` rows; the pooled curve needs as
     many, or the aggregation maps every level to itself. ``mapped_below`` is passed to the map.
+
+    With ``like``, the curves estimated are exactly those of ``like`` (:meth:`QuantileMap.structure`),
+    each from all its rows whatever their number, and ``by_class`` and ``min_rows`` do not choose them: a
+    coverage check then validates the structure the published map has (class curves, pooled fallbacks,
+    identity), estimated on fewer rows. A curve of ``like`` with no rows here is left out (the class falls
+    back to the pooled curve, or the aggregation to the identity), so the structures can still differ.
     """
     if min_rows < 1 or grid_size < 2:
         raise ValueError("min_rows must be positive and grid_size at least 2")
@@ -367,12 +379,15 @@ def fit_quantile_map(
     for aggregation in (STEP_TARGET, SUM_TARGET):
         subset = rows.loc[rows[AGGREGATION] == aggregation] if not rows.empty else rows
         groups: list[tuple[str, pd.DataFrame]] = [(ALL_CLASSES, subset)]
-        if by_class and not subset.empty:
+        if (by_class or like is not None) and not subset.empty:
             groups += [(str(name), group) for name, group in subset.groupby(DEMAND_CLASS, sort=True)]
+        wanted = set(like.hit_rates.get(aggregation, {})) if like is not None else None
         curves: dict[str, FloatArray] = {}
         sizes: dict[str, int] = {}
         for name, group in groups:
-            if len(group) >= min_rows:
+            # With ``like``: its curves, from any number of rows; otherwise every curve with min_rows.
+            keep = name in wanted and len(group) > 0 if wanted is not None else len(group) >= min_rows
+            if keep:
                 curves[name] = hit_rate_curve(group[CDF_BELOW], group[CDF_AT], grid)
                 sizes[name] = len(group)
         if ALL_CLASSES in curves:

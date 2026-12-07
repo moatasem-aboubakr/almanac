@@ -31,6 +31,7 @@ from typing import Literal, Protocol, Self
 import numpy as np
 import pandas as pd
 import torch
+
 from almanac.engine.models.base import MEAN, STEP, FloatArray, check_horizon, history_matrix, prediction_frame
 from almanac.engine.types import SERIES, quantile_column
 

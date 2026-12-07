@@ -60,7 +60,6 @@ def run_backtest(
         train = panel.loc[panel[PERIOD] <= origin]
         if train.empty:
             continue
-        assert train[PERIOD].max() <= origin, "training data must end at the origin"
         scales = pd.DataFrame(
             {
                 SCALE_MASE: naive_scales(train, power=1.0),

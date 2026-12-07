@@ -4,6 +4,20 @@ Written by `research/experiments/vn2.py`. All 599 Store x Product series (no sub
 Policy: `engine.pipeline.forecast` (horizon 3, 1,000 sample paths, seed 0) then
 `engine.inventory.recommend` with `StockPosition(lost_sales=True, lead_time=2, review_period=1)`,
 on hand = End Inventory, on order = In Transit W+1 (week 1) and W+2 (week 2).
+Engine 1.0.0 for the H5 result, the post-freeze table and the development replay; the production configuration differs (next section).
+
+## Which configuration produced which number
+
+Every engine policy below uses `lost_sales=True`, lead time 2 and review period 1. Only the row marked **the production configuration** is what production runs (engine 1.1.0 defaults); the row after it orders from the same paths with a method the product does not offer. Every pre-registered and development number is engine 1.0.0 (git 2b0e545), before the 1.1.0 freeze.
+
+| Number | Policy | Engine | Status |
+|---|---|---|---|
+| Official 4,056.4 EUR | `interim-sales-pooled-cost`: interim recipe (AutoETS / TSB / MA13), pooled seasonality around `forecast()`, sales as demand (no in-stock flags), horizon 3, cost method | 1.0.0 | pre-registered H5 result (frozen before the test) |
+| Post-freeze table (official rounds) | the 12 research candidates (recipe x censoring x seasonality x method), horizon 3 | 1.0.0 | post-freeze, used for no choice |
+| Development table | the same 12 candidates | 1.0.0 | every choice made here |
+| Official 4,057.6 EUR | the frozen policy unchanged | 1.1.0 | post hoc (`engine_1_1_0_recheck.json`) |
+| Official 4,765.2 EUR; development 32,652.2 | **the production configuration**: `forecast(panel, ForecastConfig())` (production recipe, horizon 13, no seasonality, sales as demand with the in-stock flags), quantile method at service level 0.833 (the critical fractile; production passes no costs) | 1.1.0 | post hoc (`production_config_check.json`) |
+| Official 4,506.8 EUR; development 31,692.0 | the production sample paths with the cost method, which the product does not offer | 1.1.0 | post hoc, comparison only |
 
 ## H5 verdict: holds
 
@@ -120,3 +134,49 @@ Paired differences (total EUR over weeks 3-26, 95% paired bootstrap interval ove
 | interim-impute-pooled-fractile minus benchmark | 839.8 [219.4, 1,515.1] |
 
 ![dev cost](dev_cost.png)
+
+## Post hoc: the production configuration (after the final test)
+
+Written by `research/experiments/vn2_production.py` (`production_config_check.json`); nothing is chosen from it and the H5 result above stands. Engine 1.1.0, `forecast(panel, ForecastConfig())` with the frozen defaults and the production recipe, the panel built as the service builds it, orders from `recommend` with a service level of 1/1.2 (production never passes costs). Orders under `orders_production_config/`.
+
+| Policy (official rounds) | Official score | Minus benchmark, paired [95% CI] | Fill rate | Avg end stock |
+|---|---|---|---|---|
+| production-fractile | 4,765.2 | 431.2 [245.0, 636.2] | 0.929 | 3,351 |
+| production-paths-cost | 4,506.8 | 172.8 [-10.0, 369.5] | 0.914 | 3,001 |
+| production-fractile-service-seed | 4,782.6 | - | 0.926 | 3,334 |
+| interim-sales-pooled-cost (stored engine-1.0.0 orders) | 4,056.4 | -277.6 [-419.7, -159.6] | 0.903 | 2,532 |
+| benchmark | 4,334.0 | - | 0.897 | 2,713 |
+
+Benchmark 4,334.0; leaderboard 1st 3,763.2, 5th 3,824.4.
+
+- production-fractile minus benchmark: 431.2 [245.0, 636.2] EUR (reliably higher).
+- production-fractile minus interim-sales-pooled-cost: 708.8 [529.8, 913.0] EUR (reliably higher).
+- production-paths-cost minus production-fractile: -258.4 [-294.6, -220.0] EUR (reliably lower).
+- production-paths-cost minus benchmark: 172.8 [-10.0, 369.5] EUR (not reliably different).
+- production-fractile-service-seed minus production-fractile: 17.4 [-46.8, 98.4] EUR (not reliably different).
+
+Development replay (the replay above, weeks 3-26; the last three rows are the cached engine-1.0.0 replays):
+
+| Policy | Cost weeks 3-26 [95% CI] | Fill rate | Avg end stock |
+|---|---|---|---|
+| production-fractile | 32,652.2 [25,853.2, 41,217.0] | 0.832 | 5,039 |
+| production-paths-cost | 31,692.0 [24,875.5, 40,233.3] | 0.817 | 4,686 |
+| interim-sales-pooled-cost | 24,010.2 [19,869.6, 28,953.2] | 0.870 | 3,635 |
+| vn1-sales-none-fractile | 38,469.8 [30,479.9, 48,290.3] | 0.842 | 6,361 |
+| benchmark | 24,274.4 [20,234.3, 29,195.0] | 0.868 | 3,674 |
+
+- production-fractile minus benchmark: 8,377.8 [5,317.1, 12,531.5] EUR (reliably higher).
+- production-fractile minus interim-sales-pooled-cost: 8,642.0 [5,745.8, 12,469.0] EUR (reliably higher).
+- production-fractile minus vn1-sales-none-fractile: -5,817.6 [-7,462.7, -4,515.5] EUR (reliably lower).
+- production-paths-cost minus production-fractile: -960.2 [-1,031.8, -893.2] EUR (reliably lower).
+- production-paths-cost minus benchmark: 7,417.6 [4,388.1, 11,556.2] EUR (reliably higher).
+
+Reading: the production configuration does not beat the benchmark on VN2 (official rounds 431.2 [245.0, 636.2] EUR, reliably higher; development 8,377.8 [5,317.1, 12,531.5] EUR, reliably higher). Its average end stock over the official weeks is 3,351 units against the benchmark's 2,713. The H5 result above is evidence for the frozen research policy (interim recipe, pooled seasonality, cost method, engine 1.0.0), not for the configuration that ships. The cost method on the same paths is cheaper than the service-level quantile on both replays; against the benchmark it is not reliably different on the official rounds and reliably higher on development.
+
+## Record integrity: dev.json was rewritten after the final test
+
+`dev.json` carries the timestamp 2026-12-07T05:34:24+00:00, later than `final.json` (2026-12-07T05:30:33+00:00) and `frozen_policy.json` (2026-12-07T05:23:22+00:00). `vn2.py dev` was run again after the final test: with every variant cached, `run_dev` skips the replays and `summarize_dev` rewrote `dev.json` from the caches, and `write_result` stamps a new environment (SUMMARY.md and the figures were regenerated at the same minute, file times in `record_check.json`). The rewrite changed nothing else: the last dev cache was written at 2026-12-07T05:23:07+00:00, before the freeze; recomputing the record from the caches gives the same payload (True); its selection `interim-sales-pooled-cost` is the frozen candidate, and the development cost `frozen_policy.json` recorded equals it (True). SHA-256 of dev.json: `86bd0336dd193994c3304910ab881b1d8567fd6103ebfcb5aefb68e58596225f`. Since then `summarize_dev` does not rewrite `dev.json` once `frozen_policy.json` exists (it stops if the payload would differ), and every result records the engine version.
+
+## The engine's internal backtest and the round's data
+
+Each policy is given only the sales up to the week before its order (`vn2_play` passes `Week k-1 - Sales`; the development replay passes the columns up to dev week k-1), so no week after a decision reaches it and every score above is out of sample. Inside a round, the `impute` candidates impute and the `pooled` candidates compute seasonal factors on the whole round panel before calling `forecast()`, so the engine's internal backtest at T-3, T-7, T-11 and T-15 fits and scores values transformed with weeks up to T, against ENGINE_SPEC rule 1. For the frozen candidate (no imputation) the seasonal factors of the weeks those backtests use move by up to 8.5% (mean over weeks at most 2.0%) when estimated from the data cut at the internal origin (`record_check.json`). The residual pools, and so the cost-method orders, may be slightly too confident; the effect on cost was not measured. No test week enters a decision, so the pre-registered score was not re-run. The production configuration has no such step: `forecast()` receives the round panel unchanged.

@@ -134,6 +134,7 @@ function OverviewBody({
           dataEnd={run.data_end}
           base={base}
           canUpload={canRun}
+          demoData={run.demo_data}
         />
       ) : null}
       {run && skipped > 0 ? (

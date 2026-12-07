@@ -371,6 +371,8 @@ export interface RecommendationPage extends Page<Recommendation> {
     data_end: ISODate | null;
     /** Whole weeks between the Sunday that ends the run's last week of sales and today (UTC). */
     weeks_since_data_end: number | null;
+    /** Every sales upload is the bundled 2011 demo file, so dates are historical by design. */
+    demo_data: boolean;
   } | null;
   /** The server's wording of the out-of-date warning, when the forecast's sales ended over 8 weeks ago. */
   warning?: string | null;
@@ -509,6 +511,8 @@ export interface Overview {
     data_end: ISODate | null;
     /** Whole weeks between the Sunday that ends the run's last week of sales and today (UTC). */
     weeks_since_data_end: number | null;
+    /** Every sales upload is the bundled 2011 demo file, so dates are historical by design. */
+    demo_data: boolean;
     /** The server's wording of the out-of-date warning, when the forecast's sales ended over 8 weeks ago. */
     warning?: string | null;
     n_series: number | null;

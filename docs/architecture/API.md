@@ -139,16 +139,18 @@ A run whose job dies (the worker failed on the last attempt, or was killed durin
 
 | Method and path | Purpose |
 |---|---|
-| `GET /orgs/{slug}/recommendations?run=&filter=reorder\|all&search=&sort=urgency\|value\|code&page=` | recommendation rows for the active (or given) run: `{items, total, page, page_size, run_id, skipped: [{sku, reason}], forecast: {run_id, data_end, weeks_since_data_end} \| null, warning}` |
+| `GET /orgs/{slug}/recommendations?run=&filter=reorder\|all&search=&sort=urgency\|value\|code&page=` | recommendation rows for the active (or given) run: `{items, total, page, page_size, run_id, skipped: [{sku, reason}], forecast: {run_id, data_end, weeks_since_data_end, demo_data} \| null, warning}` |
 | `POST /orgs/{slug}/recommendations/export.csv?run=&all=` (write_data; CSRF header required) | purchase list as CSV: the SKUs with something to order, or every recommendation with `all=true` |
 | `POST /orgs/{slug}/forecasts/export.csv?run=` (write_data; CSRF header required) | forecasts in long format |
-| `GET /orgs/{slug}/overview` | dashboard summary: data status, active run (with `weeks_since_data_end` and `warning`), counts to reorder and at risk, order value, SKUs skipped (`counts.skipped`), top recommendations, total demand history and forecast band |
+| `GET /orgs/{slug}/overview` | dashboard summary: data status, active run (with `weeks_since_data_end`, `demo_data` and `warning`), counts to reorder and at risk, order value, SKUs skipped (`counts.skipped`), top recommendations, total demand history and forecast band |
 | `GET /orgs/{slug}/monitoring` | accuracy of the active run on weeks observed since it was made: totals, per-week series, coverage, and per-SKU alerts. `accuracy.bias` is (sales - forecast) / forecast over those weeks: 0.5 means sales ran 50% above the forecast; `wape` is the absolute error over units sold |
 
 `skipped` lists the SKUs of the run that got no recommendation, with the reason. `weeks_since_data_end` is
 the number of whole weeks between the Sunday that ends the run's last week of sales and today (UTC); when
 it is more than 8, `warning` says so: the run nets today's stock against forecast demand for weeks that have
-already passed, so the user should upload recent sales and run a new forecast before ordering.
+already passed, so the user should upload recent sales and run a new forecast before ordering. `demo_data`
+is true when every completed sales upload is the bundled 2011 demo file; its dates are historical by design,
+so no `warning` is given.
 
 Recommendation row: `{sku, name, demand_class, model, order_qty, order_value, on_hand, on_order,
 inventory_position, cover_demand_mean, cover_demand_target, stockout_probability,

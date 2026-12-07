@@ -52,6 +52,7 @@ mpl.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+
 from almanac.engine.calendar import daily_to_weekly, regularize
 from almanac.engine.cleaning import clean_order_lines
 from almanac.engine.metrics import ORIGIN, SCALE_MASE, SCALE_RMSSE, evaluate, naive_scales

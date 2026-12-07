@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from almanac.engine.seasonality import (
+from research.lib.seasonality import (
     deseasonalize,
     pooled_seasonal_factors,
     seasonal_multipliers,

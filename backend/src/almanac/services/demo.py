@@ -6,6 +6,8 @@ returns the same uploads, because their content hashes match."""
 from __future__ import annotations
 
 import gzip
+import hashlib
+from functools import lru_cache
 from pathlib import Path
 from typing import BinaryIO, cast
 
@@ -19,6 +21,16 @@ from almanac.storage import LocalBlobStore
 DEMO_DIR = Path(__file__).resolve().parent.parent / "demo"
 CATALOG_FILE = DEMO_DIR / "demo_catalog.csv"
 SALES_FILE = DEMO_DIR / "online_retail_sales.csv.gz"
+
+
+@lru_cache(maxsize=1)
+def sales_sha256() -> bytes:
+    """Content hash of the demo sales file as it is uploaded (decompressed), to recognise demo data."""
+    digest = hashlib.sha256()
+    with gzip.open(SALES_FILE, "rb") as sales:
+        while chunk := sales.read(1024 * 1024):
+            digest.update(chunk)
+    return digest.digest()
 
 
 def load(

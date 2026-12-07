@@ -20,6 +20,7 @@ import json
 from typing import Any
 
 import pandas as pd
+
 from almanac.engine import ENGINE_VERSION
 from almanac.engine.pipeline import INTERIM_RECIPE
 from research.common import RESULTS, timed, write_result
@@ -37,7 +38,9 @@ class StoredOrders:
         assert len(self.files) == 6
         self.round = 0
 
-    def __call__(self, sales: pd.DataFrame, in_stock: pd.DataFrame, master: pd.DataFrame, state: pd.DataFrame) -> pd.Series:
+    def __call__(
+        self, sales: pd.DataFrame, in_stock: pd.DataFrame, master: pd.DataFrame, state: pd.DataFrame
+    ) -> pd.Series:
         table = pd.read_csv(self.files[self.round]).set_index(["Store", "Product"])["Orders"]
         self.round += 1
         return table.reindex(state.index).fillna(0).astype(int).rename("Orders")
@@ -85,7 +88,8 @@ def main() -> None:
         }
 
     changed = [
-        int((a != b).sum()) for a, b in zip(runs["engine_1_1_0"][0], runs["engine_1_0_0_stored_orders"][0], strict=True)
+        int((a != b).sum())
+        for a, b in zip(runs["engine_1_1_0"][0], runs["engine_1_0_0_stored_orders"][0], strict=True)
     ]
     result = {
         "label": "POST-HOC ROBUSTNESS CHECK (after the final test); the pre-registered H5 result is the "
@@ -98,7 +102,9 @@ def main() -> None:
         "engine_1_0_0_stored_orders": block("engine_1_0_0_stored_orders"),
         "benchmark": block("benchmark"),
         "leaderboard": vn2.LEADERBOARD,
-        "engine_1_1_0_minus_benchmark_paired": vn2.total_difference(costs["engine_1_1_0"], costs["benchmark"]),
+        "engine_1_1_0_minus_benchmark_paired": vn2.total_difference(
+            costs["engine_1_1_0"], costs["benchmark"]
+        ),
         "engine_1_1_0_minus_engine_1_0_0_paired": vn2.total_difference(
             costs["engine_1_1_0"], costs["engine_1_0_0_stored_orders"]
         ),
