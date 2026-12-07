@@ -76,7 +76,12 @@ def test_recommendations_say_how_old_the_forecast_is_and_what_was_skipped(
     assert weeks > insights.STALE_FORECAST_WEEKS  # the seeded sales end in 2025
 
     page = browser.get(f"/api/v1/orgs/{slug}/recommendations?filter=all").json()
-    assert page["forecast"] == {"run_id": run["id"], "data_end": str(data_end), "weeks_since_data_end": weeks}
+    assert page["forecast"] == {
+        "run_id": run["id"],
+        "data_end": str(data_end),
+        "weeks_since_data_end": weeks,
+        "demo_data": False,
+    }
     assert f"{weeks} weeks ago" in page["warning"]
     assert page["skipped"] == [
         {
