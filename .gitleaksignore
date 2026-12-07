@@ -1,0 +1,6 @@
+# Test fixtures that are not secrets (reviewed 2026-12-07):
+# the RFC 6238 published TOTP test secret, a fake API key, a fake webhook secret and a test settings key.
+5bec789c0908d9c19447c9c9d352402cbdde693f:frontend/e2e/support/totp.spec.ts:generic-api-key:6
+2b0e545895c3bd926340b6907209958ce768d6de:backend/tests/test_config.py:generic-api-key:123
+2b0e545895c3bd926340b6907209958ce768d6de:frontend/src/pages/settings/ApiKeys.test.tsx:generic-api-key:28
+050dd1617a3018811a514c248fe65090380a3574:backend/tests/api/test_billing.py:generic-api-key:26

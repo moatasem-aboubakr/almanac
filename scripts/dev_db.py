@@ -21,9 +21,10 @@ from pathlib import Path
 from urllib.parse import quote, urlsplit
 
 import psycopg
-from almanac.cli import migrate
 from pgserver.postgres_server import get_server
 from psycopg import sql
+
+from almanac.cli import migrate
 
 ROOT = Path(__file__).resolve().parents[1]
 VAR = ROOT / "var"

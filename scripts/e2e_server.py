@@ -36,6 +36,9 @@ from urllib.parse import quote, urlsplit
 
 import psycopg
 import uvicorn
+from pgserver.postgres_server import get_server
+from psycopg import sql
+
 from almanac import mail
 from almanac.api.app import create_app
 from almanac.cli import migrate
@@ -43,8 +46,6 @@ from almanac.config import get_settings
 from almanac.db.session import get_engine
 from almanac.jobs.handlers import build_dead_hooks, build_handlers
 from almanac.jobs.worker import Worker
-from pgserver.postgres_server import get_server
-from psycopg import sql
 
 ROOT = Path(__file__).resolve().parents[1]
 DATABASE = "almanac_e2e"
