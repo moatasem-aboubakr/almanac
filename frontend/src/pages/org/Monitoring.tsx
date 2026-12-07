@@ -96,7 +96,10 @@ export function Monitoring() {
                 {formatPercent(monitoring.data.accuracy.coverage_80)} /{" "}
                 {formatPercent(monitoring.data.accuracy.coverage_90)}
               </span>
-              <span className="figure__note">of SKU-weeks inside the 80% / 90% range</span>
+              <span className="figure__note">
+                of SKU-weeks inside the 80% / 90% range, bounds included; weeks with no sales at a zero lower
+                bound count as inside, so this can read higher than the model card, which splits such ties
+              </span>
             </div>
           </div>
 

@@ -145,6 +145,10 @@ A run whose job dies (the worker failed on the last attempt, or was killed durin
 | `GET /orgs/{slug}/overview` | dashboard summary: data status, active run (with `weeks_since_data_end`, `demo_data` and `warning`), counts to reorder and at risk, order value, SKUs skipped (`counts.skipped`), top recommendations, total demand history and forecast band |
 | `GET /orgs/{slug}/monitoring` | accuracy of the active run on weeks observed since it was made: totals, per-week series, coverage, and per-SKU alerts. `accuracy.bias` is (sales - forecast) / forecast over those weeks: 0.5 means sales ran 50% above the forecast; `wape` is the absolute error over units sold |
 
+Monitoring coverage is the share of observed SKU-weeks with `lower <= actual <= upper`. Run reports use
+the randomized PIT instead, which splits ties at a quantile (zero sales at a zero lower bound), so for
+intermittent catalogues monitoring coverage reads higher than the run report's figure.
+
 `skipped` lists the SKUs of the run that got no recommendation, with the reason. `weeks_since_data_end` is
 the number of whole weeks between the Sunday that ends the run's last week of sales and today (UTC); when
 it is more than 8, `warning` says so: the run nets today's stock against forecast demand for weeks that have

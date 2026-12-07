@@ -42,12 +42,16 @@ configuration was frozen (git tag `frozen-1.1.0`) before the final tests were sc
 
 | Test | Result |
 |---|---|
-| VN1 forecasting competition, phase 2, all 15,053 series, official score (lower is better) | **58.72%**: better than the 12-week moving average (80.46%) but **behind the naive benchmark (50.70%)** and the winners (46.37%). The recipe was selected on RMSSE and carried the fourth-quarter sales level into the first quarter; the report analyses the bias |
+| VN1 forecasting competition, phase 2, all 15,053 series, official score (lower is better) | **58.72%**: better than the 12-week moving average (80.46%) but **8.03 points behind the naive benchmark (50.70%)** and behind the winners (46.37%). The recipe was selected on RMSSE and carried the fourth-quarter sales level into the first quarter |
 | VN1 phase 2, scaled error (RMSSE, 2,500-series subsample) | 0.648 [0.612, 0.687], better than naive by 0.045 [0.028, 0.062] |
-| Calibration on unseen data (VN1 phase 2) | Published 80% and 90% intervals contained 83.2% and 91.9% of actual weekly sales (all series); 66% and 80% before recalibration on development data |
-| VN2 inventory competition, official simulator (lower cost is better) | 4,056.4 EUR against the competition benchmark's 4,334.0 EUR (paired difference −277.6 [−419.7, −159.6]); the winner scored 3,763.2 EUR. This used a cost-based ordering configuration selected for VN2; see the report for the production configuration's result |
+| Calibration on unseen data (VN1 phase 2) | Published 80% and 90% intervals contained 83.2% and 91.9% of actual weekly sales (all series), after recalibrating the lower quantiles; the raw sample paths used for orders still cover only 69% at 80% |
+| VN2 inventory competition, official simulator (lower cost is better) | A VN2-specific research policy (cost-minimising orders, pooled seasonality) scored 4,056.4 EUR against the benchmark's 4,334.0 EUR. **The configuration Almanac ships scored 4,765.2 EUR, about 10% worse than the benchmark** (post hoc): it holds more stock than the costs justify |
 | Zero-shot foundation models (Chronos-2, Chronos-Bolt), post-freeze | Best RMSSE on VN1 phase 2 (Chronos-2 median 0.613), but strongly under-forecast intermittent demand |
 | Cleaning (UCI Online Retail II) | Netting cancellations lowered error for moving-average and TSB models on the final weeks; inconclusive for AutoETS and LightGBM |
+
+These are not flattering numbers, and they are reported as measured. The evaluation found real weaknesses
+that a typical demo would hide: a recipe chosen on one metric losing on the competition's metric, and an
+ordering policy that over-stocks when shortage is cheap relative to holding.
 
 Datasets: [VN1](https://github.com/SupChains/VN1) and [VN2](https://github.com/SupChains/VN2) (Nicolas
 Vandeput, SupChains; data provided by Flieber; CC BY 4.0) and
@@ -91,8 +95,11 @@ Details: [docs/architecture](docs/architecture), decisions: [docs/adr](docs/adr)
 Threat model: [docs/security/THREAT_MODEL.md](docs/security/THREAT_MODEL.md). An adversarially verified
 review found 35 issues, including 3 of high severity; all high and medium findings were fixed with
 regression tests and four low-risk items are documented as accepted
-([docs/security/SECURITY_REVIEW.md](docs/security/SECURITY_REVIEW.md)). Controls include argon2id
-passwords, sign-in only with a verified address that the verifier proves by knowing the password,
+([docs/security/SECURITY_REVIEW.md](docs/security/SECURITY_REVIEW.md)). A second, independent review of the
+whole project confirmed 78 further issues (3 high), from permanently stuck forecast runs to documentation
+drift; they were fixed with tests, and the fixes are listed in
+[docs/engineering/ISSUES.md](docs/engineering/ISSUES.md). Controls include argon2id
+passwords, email verification that also requires the account's password (which closes account pre-hijacking),
 optional TOTP with replay protection, server-side sessions with CSRF tokens, PostgreSQL-backed rate
 limits, row-level security, append-only audit logging and signature-verified billing webhooks.
 
@@ -123,13 +130,18 @@ make e2e                   # Playwright journeys, accessibility and responsive c
 ```
 
 Backend tests run against a real PostgreSQL with the production migrations and the restricted
-application role, so row-level security is exercised in every test. CI also runs dependency audits,
+application role, so row-level security is exercised in every test. Current suite: 458 backend tests
+(API, engine, migrations, security regressions), 28 research tests, 110 frontend unit tests and 20
+Playwright journeys including axe accessibility scans and phone and tablet layouts. CI also runs dependency audits,
 secret scanning, migration up/down checks and a container smoke test.
 
 ## Limitations
 
 - On the VN1 competition metric the production recipe is worse than a naive forecast; selecting the
   recipe on a business-aligned metric and handling seasonal level shifts are the next steps.
+- On VN2 the shipped service-level policy costs about 10% more than the competition benchmark. A
+  cost-based ordering mode and per-tenant policy tuning by simulation, which the research shows can beat
+  the benchmark, are not yet in the product.
 - Development experiments used a 2,500-series subsample because of compute limits; LightGBM was lightly
   tuned.
 - Stock-out flags are stored and used by LightGBM training, but the statistical models treat stock-out
