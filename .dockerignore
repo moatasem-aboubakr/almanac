@@ -1,0 +1,22 @@
+# Allow-list: the build context holds only what deploy/Dockerfile copies, so local secrets (.env),
+# virtual environments, data and the git history never reach the builder.
+*
+!backend/pyproject.toml
+!backend/uv.lock
+!backend/alembic.ini
+!backend/src
+!backend/migrations
+!frontend
+!deploy/healthcheck.py
+
+**/__pycache__
+**/*.py[cod]
+**/.DS_Store
+frontend/node_modules
+frontend/dist
+frontend/coverage
+frontend/playwright-report
+frontend/test-results
+frontend/blob-report
+frontend/.env
+frontend/.env.*

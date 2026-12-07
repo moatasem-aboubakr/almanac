@@ -1,0 +1,239 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  UV_VERSION: "0.13.13"
+  PYTHON_VERSION: "3.12"
+  NODE_VERSION: "24"
+
+jobs:
+  backend:
+    name: Backend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready --username=postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      # Throwaway CI database; the test session creates almanac_test and the almanac_app role in it.
+      ALMANAC_TEST_ADMIN_URL: postgresql+psycopg://postgres:postgres@localhost:5432/postgres
+      # Python outside backend/ held to the backend's rules (same list as the Makefile).
+      TOOLING_PY: ../scripts ../deploy/healthcheck.py
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - name: Install (fails if uv.lock is out of date)
+        run: uv sync --locked
+      - name: Lint
+        run: |
+          uv run --locked ruff check
+          uv run --locked ruff check --config pyproject.toml $TOOLING_PY
+      - name: Format
+        run: |
+          uv run --locked ruff format --check
+          uv run --locked ruff format --check --config pyproject.toml $TOOLING_PY
+      - name: Type check
+        run: |
+          uv run --locked mypy
+          uv run --locked mypy --strict $TOOLING_PY
+      - name: Test
+        run: uv run --locked pytest --cov --cov-report=term --cov-report=xml
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: backend-coverage
+          path: backend/coverage.xml
+          if-no-files-found: ignore
+          retention-days: 14
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Lint
+        run: npm run lint
+      - name: Type check
+        run: npm run typecheck
+      - name: Test
+        run: npm test
+      - name: Build
+        run: npm run build
+
+  security:
+    name: Security
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # gitleaks-action lists the commits of a pull request through the API.
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: false
+      - name: Audit Python dependencies (runtime set from uv.lock)
+        working-directory: backend
+        run: |
+          uv export --locked --no-dev --no-emit-project --format requirements-txt \
+            --output-file "$RUNNER_TEMP/requirements.txt"
+          uvx pip-audit@2.10.1 --strict --disable-pip --require-hashes \
+            --requirement "$RUNNER_TEMP/requirements.txt"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Audit npm dependencies
+        working-directory: frontend
+        run: npm audit --audit-level=high
+      - name: Scan history for secrets
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Required only when the repository belongs to an organization.
+          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
+          GITLEAKS_ENABLE_COMMENTS: "false"
+
+  docker:
+    name: Image and compose smoke test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      COMPOSE_FILE: deploy/docker-compose.yml
+      ALMANAC_IMAGE: almanac:ci
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v4
+      - name: Build image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: deploy/Dockerfile
+          tags: almanac:ci
+          load: true
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Image runs as a non-root user
+        run: test "$(docker run --rm --entrypoint id almanac:ci -u)" = "10001"
+      - name: Write throwaway settings
+        run: |
+          python3 - <<'EOF'
+          import base64
+          import secrets
+          from pathlib import Path
+
+          Path("deploy/.env").write_text(
+              f"POSTGRES_PASSWORD={secrets.token_hex(24)}\n"
+              f"ALMANAC_APP_DB_PASSWORD={secrets.token_hex(24)}\n"
+              "ALMANAC_WORKER_CPUS=2\n"
+          )
+          # Production mode, so the smoke test also exercises the production settings checks.
+          Path(".env").write_text(
+              "ALMANAC_ENVIRONMENT=production\n"
+              f"ALMANAC_SECRET_KEY={secrets.token_hex(32)}\n"
+              f"ALMANAC_ENCRYPTION_KEY={base64.b64encode(secrets.token_bytes(32)).decode()}\n"
+              "ALMANAC_PUBLIC_URL=https://localhost\n"
+              'ALMANAC_ALLOWED_HOSTS=["localhost"]\n'
+              "ALMANAC_FORWARDED_ALLOW_IPS=*\n"
+              "ALMANAC_SMTP_HOST=mailpit\n"
+              "ALMANAC_WEB_CONCURRENCY=1\n"
+              "ALMANAC_FORECAST_THREADS=2\n"
+          )
+          EOF
+      - name: Start the stack (migrations run first)
+        run: docker compose up --detach --no-build
+      - name: Migrations completed
+        run: |
+          migrate=$(docker compose ps --all --quiet migrate)
+          test "$(docker inspect --format '{{.State.Status}} {{.State.ExitCode}}' "$migrate")" = "exited 0"
+      - name: API becomes healthy
+        run: |
+          api=$(docker compose ps --quiet api)
+          for _ in $(seq 60); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' "$api")
+            [ "$status" = healthy ] && exit 0
+            sleep 2
+          done
+          echo "api health: $status" >&2
+          exit 1
+      - name: Probe endpoints
+        run: |
+          curl --fail --silent --show-error http://localhost:8000/healthz
+          ready=$(curl --fail --silent --show-error http://localhost:8000/readyz)
+          echo "$ready"
+          [[ "$ready" == *'"status":"ready"'* ]]
+          # The built SPA is served at the root.
+          content_type=$(curl --fail --silent --show-error --output /dev/null --write-out '%{content_type}' \
+            http://localhost:8000/)
+          [[ "$content_type" == text/html* ]]
+          headers=$(curl --fail --silent --show-error --dump-header - --output /dev/null \
+            http://localhost:8000/healthz)
+          grep -qi '^content-security-policy:' <<< "$headers"
+          # Host names outside ALMANAC_ALLOWED_HOSTS are rejected.
+          status=$(curl --silent --output /dev/null --write-out '%{http_code}' \
+            --header 'Host: attacker.example' http://localhost:8000/healthz)
+          test "$status" = 400
+      - name: Worker is running
+        run: test "$(docker compose ps --status running --quiet worker | wc -l)" -eq 1
+      - name: Containers run with a read-only root filesystem
+        run: |
+          for service in api worker; do
+            test "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$(docker compose ps --quiet "$service")")" = true
+          done
+      - name: Logs
+        if: failure()
+        run: docker compose logs --no-color --timestamps
+      - name: Tear down
+        if: always()
+        run: docker compose down --volumes --remove-orphans
