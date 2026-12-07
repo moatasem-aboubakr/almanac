@@ -66,6 +66,7 @@ def _authenticate(request: Request, db: Session, settings: Settings) -> Principa
         if key is None:
             raise Unauthenticated("The API key is invalid, expired or revoked.")
         ratelimit.hit(db, ratelimit.API_KEY_REQUESTS, key.prefix)
+        _persist_touch(db)
         return Principal(api_key=key)
     token = request.cookies.get(cookie_names(settings)[0])
     if not token:
@@ -75,8 +76,16 @@ def _authenticate(request: Request, db: Session, settings: Settings) -> Principa
         db.commit()  # persist the deletion of an expired session
         return None
     row, user = found
+    _persist_touch(db)
     set_context(db, DbContext(user_id=user.id))
     return Principal(user=user, session=row, session_token=token)
+
+
+def _persist_touch(db: Session) -> None:
+    """Commit a changed last-seen or last-used time now, so read-only requests also keep a session alive.
+    The session's context is re-applied to the next transaction, so committing here is safe."""
+    if db.dirty:
+        db.commit()
 
 
 def _check_csrf(request: Request, settings: Settings, principal: Principal, presented: str | None) -> None:

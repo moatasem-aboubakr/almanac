@@ -209,3 +209,22 @@ def test_account_deletion_removes_sole_member_organizations(app: FastAPI, admin_
     with admin_engine.connect() as connection:  # type: ignore[attr-defined]
         assert connection.execute(text("SELECT count(*) FROM users")).scalar() == 0
         assert connection.execute(text("SELECT count(*) FROM organizations")).scalar() == 0
+
+
+def test_read_only_requests_keep_the_session_alive(app: FastAPI, admin_engine: Engine) -> None:
+    browser = signup(new_browser(app), "q@example.com")
+    with admin_engine.begin() as connection:  # type: ignore[attr-defined]
+        connection.execute(text("UPDATE sessions SET last_seen_at = now() - interval '10 minutes'"))
+    assert browser.get("/api/v1/account/sessions").status_code == 200
+    with admin_engine.connect() as connection:  # type: ignore[attr-defined]
+        age = connection.execute(text("SELECT extract(epoch FROM now() - last_seen_at) FROM sessions")).scalar()
+    assert age < 60
+
+
+def test_idle_session_expires(app: FastAPI, admin_engine: Engine) -> None:
+    browser = signup(new_browser(app), "r@example.com")
+    with admin_engine.begin() as connection:  # type: ignore[attr-defined]
+        connection.execute(text("UPDATE sessions SET last_seen_at = now() - interval '13 hours'"))
+    assert browser.get("/api/v1/auth/session").status_code == 401
+    with admin_engine.connect() as connection:  # type: ignore[attr-defined]
+        assert connection.execute(text("SELECT count(*) FROM sessions")).scalar() == 0

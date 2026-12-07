@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from almanac.config import Settings
-from almanac.jobs.handlers import mail, maintenance
+from almanac.jobs.handlers import forecasting, mail, maintenance, uploads
 from almanac.jobs.worker import Handler
 
 
 def build_handlers(settings: Settings) -> dict[str, Handler]:
     registry: dict[str, Handler] = {}
-    for module in (mail, maintenance):
+    for module in (mail, maintenance, forecasting, uploads):
         registry.update(module.handlers(settings))
     return registry
