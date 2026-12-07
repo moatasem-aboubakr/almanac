@@ -1,0 +1,10 @@
+Phase 2 score: 58.72%   (MAE% 52.21%, Bias% +6.51%)
+
+   46.37%  1st: Jakub Figura and Philip Stubbs
+   46.57%  2nd: Justin Furlotte
+   47.58%  3rd: Arsa Nikzad
+   47.74%  4th: Antoine Schwartz
+   48.08%  5th: An Hoang
+   50.70%  Naive forecast
+   58.72%     <- your forecast
+   80.46%  12-week moving average
