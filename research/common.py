@@ -169,3 +169,28 @@ def series_sample(panel: pd.DataFrame, n: int, *, seed: int = 0) -> Sequence[str
     ids = np.sort(panel[SERIES].unique())
     rng = np.random.default_rng(seed)
     return list(rng.choice(ids, size=min(n, len(ids)), replace=False))
+
+
+VN1_SUBSAMPLE_SIZE = 2500
+LIGHT_ENV = {"OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1", "NUMBA_NUM_THREADS": "1"}
+"""Thread limits for every research run: this work runs on a shared laptop at low priority (``nice``)."""
+
+
+def vn1_subsample(panel: pd.DataFrame, n: int = VN1_SUBSAMPLE_SIZE, *, seed: int = 0) -> pd.DataFrame:
+    """A fixed, class-stratified subset of VN1 series used by every development experiment.
+
+    Classes are computed only from weeks up to the first development origin, so choosing the subset uses
+    no information from any scored week. Each class keeps its share of the full panel."""
+    from almanac.engine.classify import classify
+
+    first = VN1_DEV_FOLDS[0].origin
+    history = panel.loc[panel[PERIOD] <= first]
+    classes = classify(history, min_history=8).set_index(SERIES)["demand_class"].astype(str)
+    late = pd.Series("starts_later", index=pd.Index(sorted(set(panel[SERIES]) - set(classes.index))))
+    strata = pd.concat([classes, late])
+    rng = np.random.default_rng(seed)
+    chosen: list[str] = []
+    for _, members in strata.groupby(strata, sort=True):
+        k = round(n * len(members) / len(strata))
+        chosen.extend(rng.choice(np.sort(members.index.to_numpy()), size=min(k, len(members)), replace=False))
+    return panel.loc[panel[SERIES].isin(chosen)].reset_index(drop=True)
