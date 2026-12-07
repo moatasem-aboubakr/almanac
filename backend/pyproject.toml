@@ -30,6 +30,7 @@ dependencies = [
   "statsforecast>=2.1",
   "lightgbm>=4.6",
   "pyarrow>=20",
+  "cryptography>=46",
 ]
 
 [project.scripts]
@@ -79,11 +80,14 @@ ignore = [
   "PLR2004",  # numeric thresholds are named where it helps readability
   "TRY003",   # concise error messages at raise sites
   "S101",     # asserts are used for internal invariants and in tests
+  "N818",     # domain exceptions (NotFound, Conflict) read better without an Error suffix
 ]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S105", "S106", "S311", "PLR0915", "PLR0912", "N802"]
 "migrations/**" = ["E501", "N999"]
+"src/almanac/cli.py" = ["PLC0415"]
+"src/almanac/api/routes/**" = ["PLR0917"]  # FastAPI routes receive their dependencies as parameters  # commands import their dependencies lazily to start fast
 
 [tool.mypy]
 python_version = "3.12"
