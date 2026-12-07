@@ -24,7 +24,7 @@ dependencies = [
   "prometheus-client>=0.26",
   "stripe>=17.1",
   # forecasting engine
-  "numpy>=2.2,<2.5",  # pandas 2.x (required by statsforecast) is not yet clean on numpy 2.5
+  "numpy>=2.5.5,<2.6",  # pandas 2.x (required by statsforecast) is not yet clean on numpy 2.5
   "pandas>=2.2",
   "statsforecast>=2.1",
   "lightgbm>=4.6",
