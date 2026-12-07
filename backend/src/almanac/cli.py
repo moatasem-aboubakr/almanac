@@ -69,7 +69,9 @@ def migrate() -> None:
     from alembic import command
     from alembic.config import Config
 
-    config = Config(str(Path(__file__).resolve().parents[2] / "alembic.ini"))
+    # An installed (non-editable) package has no source tree around it; the image points here instead.
+    source_tree_ini = Path(__file__).resolve().parents[2] / "alembic.ini"
+    config = Config(os.environ.get("ALMANAC_ALEMBIC_CONFIG", str(source_tree_ini)))
     command.upgrade(config, "head")
 
 

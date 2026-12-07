@@ -77,7 +77,8 @@ def split(panel: pd.DataFrame, fold: Fold, horizon: int = HORIZON) -> tuple[pd.D
     """Training rows up to the origin (series that started by then) and the scored weeks after it."""
     train = panel.loc[panel[PERIOD] <= fold.origin]
     end = fold.origin + pd.Timedelta(weeks=horizon)
-    test = panel.loc[(panel[PERIOD] > fold.origin) & (panel[PERIOD] <= end) & panel[SERIES].isin(train[SERIES])]
+    scored = (panel[PERIOD] > fold.origin) & (panel[PERIOD] <= end)
+    test = panel.loc[scored & panel[SERIES].isin(train[SERIES])]
     assert train[PERIOD].max() <= fold.origin
     return train, test
 
