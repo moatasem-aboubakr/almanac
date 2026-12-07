@@ -51,6 +51,13 @@ def _error(
     return JSONResponse(body, status_code=status)
 
 
+def _field_message(message: str) -> str:
+    """Library validation text is written for developers; the messages users meet get product copy."""
+    if message.startswith("value is not a valid email address"):
+        return "Enter an email address you can receive mail at, like name@example.com."
+    return message[:1].upper() + message[1:]
+
+
 class RequestContextMiddleware:
     """Assigns a request ID, binds it to the logs, records metrics and adds security headers.
 
@@ -129,7 +136,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.exception_handler(RequestValidationError)
     async def _validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
         fields = [
-            {"field": ".".join(str(p) for p in err["loc"][1:]), "message": err["msg"]} for err in exc.errors()
+            {"field": ".".join(str(p) for p in err["loc"][1:]), "message": _field_message(err["msg"])}
+            for err in exc.errors()
         ]
         return _error(422, "invalid_input", "Some fields are invalid.", request, {"fields": fields})
 

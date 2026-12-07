@@ -196,7 +196,7 @@ describe("sign-up form", () => {
     expect(screen.getByLabelText("Password")).toHaveFocus();
   });
 
-  it("continues to the check-email page with the address", async () => {
+  it("continues to the check-email page, keeping the address out of the URL", async () => {
     mockFetch({ "POST /auth/register": { status: 202, body: { status: "check_email" } } });
     const { router } = renderSignUp();
     const user = userEvent.setup();
@@ -207,6 +207,7 @@ describe("sign-up form", () => {
     await user.click(screen.getByRole("button", { name: "Create account" }));
 
     expect(await screen.findByRole("heading", { name: "Check email page" })).toBeInTheDocument();
-    expect(new URLSearchParams(router.state.location.search).get("email")).toBe("ada@example.com");
+    expect(router.state.location.state).toEqual({ email: "ada@example.com" });
+    expect(router.state.location.search).not.toContain("ada");
   });
 });

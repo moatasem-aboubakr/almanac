@@ -247,3 +247,13 @@ def test_idle_session_expires(app: FastAPI, admin_engine: Engine) -> None:
     assert browser.get("/api/v1/auth/session").status_code == 401
     with admin_engine.connect() as connection:  # type: ignore[attr-defined]
         assert connection.execute(text("SELECT count(*) FROM sessions")).scalar() == 0
+
+
+def test_invalid_email_gets_a_readable_message(app: FastAPI) -> None:
+    response = new_browser(app).client.post(
+        "/api/v1/auth/register", json={"email": "someone@example.test", "password": PASSWORD, "display_name": "S"}
+    )
+    assert response.status_code == 422
+    field = response.json()["error"]["details"]["fields"][0]
+    assert field["field"] == "email"
+    assert field["message"].startswith("Enter an email address")

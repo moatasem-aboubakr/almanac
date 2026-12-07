@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { Link, useSearchParams } from "react-router";
+import { Link, useLocation } from "react-router";
 
 import { auth } from "../../api/endpoints";
 import { Button } from "../../components/Button";
@@ -9,8 +9,11 @@ import { emailProblem } from "../../lib/validation";
 
 export function CheckEmail() {
   useDocumentTitle("Check your email");
-  const [params] = useSearchParams();
-  const email = params.get("email") ?? "";
+  const state: unknown = useLocation().state;
+  const email =
+    typeof state === "object" && state !== null && "email" in state && typeof state.email === "string"
+      ? state.email
+      : "";
   const validEmail = emailProblem(email) === null;
   const resend = useMutation({ mutationFn: auth.resendVerification });
 

@@ -23,6 +23,8 @@ import {
   formatNumber,
   formatPercent,
   modelLabel,
+  formatInterval,
+  formatWeeks,
 } from "../../lib/format";
 import { ALL, calibrationPoints, classRows, modelRows, RECIPE, sumCoverageRows } from "./reportModel";
 import { duration, skillText } from "./RunsPage";
@@ -31,7 +33,7 @@ function estimate(metric: MetricEstimate | undefined, digits = 3): string {
   if (!metric || metric.value === null) return "–";
   const ci =
     metric.ci_low !== null && metric.ci_high !== null
-      ? ` (${formatNumber(metric.ci_low, digits)}–${formatNumber(metric.ci_high, digits)})`
+      ? ` (${formatInterval(metric.ci_low, metric.ci_high, digits)})`
       : "";
   return `${formatNumber(metric.value, digits)}${ci}`;
 }
@@ -203,7 +205,7 @@ function RunBody({ run }: { run: Run }) {
             <span className="figure__note">
               RMSSE {formatNumber(summary.rmsse, 3)}
               {summary.rmsse_ci[0] !== null && summary.rmsse_ci[1] !== null
-                ? ` (95% CI ${formatNumber(summary.rmsse_ci[0], 3)}–${formatNumber(summary.rmsse_ci[1], 3)})`
+                ? ` (95% CI ${formatInterval(summary.rmsse_ci[0], summary.rmsse_ci[1], 3)})`
                 : ""}{" "}
               vs {formatNumber(summary.baseline_rmsse, 3)}
               {summary.baseline ? ` for ${modelLabel(summary.baseline)}` : ""}
@@ -396,7 +398,7 @@ function RunBody({ run }: { run: Run }) {
         <div className="panel__body">
           <dl className="kv">
             <dt>Horizon</dt>
-            <dd>{run.config.horizon !== undefined ? `${run.config.horizon} weeks` : "–"}</dd>
+            <dd>{run.config.horizon !== undefined ? formatWeeks(run.config.horizon) : "–"}</dd>
             <dt>Service level</dt>
             <dd>
               {run.config.service_level !== undefined ? formatPercent(run.config.service_level, 1) : "–"}

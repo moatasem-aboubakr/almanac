@@ -23,9 +23,10 @@ export function SignUp() {
   const register = useMutation({
     mutationFn: auth.register,
     onSuccess: (_, variables) => {
-      const query = new URLSearchParams({ email: variables.email });
-      if (next) query.set("next", next);
-      void navigate(`/check-email?${query.toString()}`);
+      // The address travels in router state, not the URL, so it stays out of browser history.
+      void navigate(next ? `/check-email?${new URLSearchParams({ next }).toString()}` : "/check-email", {
+        state: { email: variables.email },
+      });
     },
     onError: fromServer,
   });

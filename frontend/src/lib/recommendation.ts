@@ -49,7 +49,7 @@ export function explain(rec: Recommendation): Explanation {
     lead > 0
       ? `An order placed now arrives in ${lead} ${lead === 1 ? "week" : "weeks"}, then has to last ${review} ${review === 1 ? "week" : "weeks"} until the next order arrives.`
       : `An order placed now arrives this week and has to last ${review} ${review === 1 ? "week" : "weeks"}.`,
-    `In those ${review} ${review === 1 ? "week" : "weeks"}, demand averages ${units(rec.cover_demand_mean)}; in ${level} of simulated outcomes it stays at or under ${units(rec.cover_demand_target)}.`,
+    `${review === 1 ? "In that week" : `In those ${review} weeks`}, demand averages ${units(rec.cover_demand_mean)}; in ${level} of simulated outcomes it stays at or under ${units(rec.cover_demand_target)}.`,
   ];
   reasons.push(
     `The order fills the gap between that demand and the ${units(rec.projected_on_hand_at_arrival)} expected on the shelf when it arrives, in ${level} of outcomes.`,
@@ -79,7 +79,7 @@ export function explain(rec: Recommendation): Explanation {
     {
       label:
         lead > 0
-          ? `Expected on the shelf when the order arrives (after ${lead} weeks of sales)`
+          ? `Expected on the shelf when the order arrives (after ${lead === 1 ? "1 week" : `${lead} weeks`} of sales)`
           : "Expected on the shelf when the order arrives",
       value: units(rec.projected_on_hand_at_arrival),
     },

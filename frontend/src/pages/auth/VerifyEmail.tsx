@@ -42,7 +42,13 @@ export function VerifyEmail() {
 
   return (
     <div className="stack">
-      <h1 className="auth__title">Confirm your email</h1>
+      <h1 className="auth__title">
+        {verify.isSuccess
+          ? "Email confirmed"
+          : verify.isError
+            ? "This link did not work"
+            : "Confirming your email"}
+      </h1>
       {verify.isPending || verify.isIdle ? <Spinner label="Confirming your email address…" /> : null}
       {verify.isSuccess ? (
         <div className="stack" role="status">

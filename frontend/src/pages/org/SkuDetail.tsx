@@ -17,6 +17,7 @@ import {
   formatPercent,
   metricLabel,
   modelLabel,
+  formatWeeks,
 } from "../../lib/format";
 import { Explanation } from "./RecommendationTable";
 
@@ -103,7 +104,7 @@ export function SkuDetail() {
                       </>
                     ) : null}
                     <dt>History used</dt>
-                    <dd>{formatNumber(sku.data.model.history_weeks, 0)} weeks</dd>
+                    <dd>{formatWeeks(sku.data.model.history_weeks)}</dd>
                     {Object.entries(sku.data.model.backtest ?? {}).map(([key, value]) => (
                       <FragmentRow key={key} label={metricLabel(key)} value={formatNumber(value, 2)} />
                     ))}
@@ -126,16 +127,16 @@ export function SkuDetail() {
                     label="Lead time"
                     value={
                       sku.data.lead_time_weeks === null
-                        ? `${org.default_lead_time_weeks} weeks (organization default)`
-                        : `${sku.data.lead_time_weeks} weeks`
+                        ? `${formatWeeks(org.default_lead_time_weeks)} (organization default)`
+                        : formatWeeks(sku.data.lead_time_weeks)
                     }
                   />
                   <FragmentRow
                     label="Review period"
                     value={
                       sku.data.review_period_weeks === null
-                        ? `${org.default_review_period_weeks} weeks (organization default)`
-                        : `${sku.data.review_period_weeks} weeks`
+                        ? `${formatWeeks(org.default_review_period_weeks)} (organization default)`
+                        : formatWeeks(sku.data.review_period_weeks)
                     }
                   />
                   <FragmentRow

@@ -22,6 +22,20 @@ export function formatNumber(value: number | null | undefined, digits = 1): stri
   return numberFormat({ maximumFractionDigits: digits }).format(value);
 }
 
+/** A count of weeks with the right plural: "1 week", "3 weeks". */
+export function formatWeeks(value: number): string {
+  return `${formatInteger(value)} ${value === 1 ? "week" : "weeks"}`;
+}
+
+/** A confidence interval as "low to high", readable when either end is negative. */
+export function formatInterval(
+  low: number | null | undefined,
+  high: number | null | undefined,
+  digits = 2,
+): string {
+  return `${formatNumber(low, digits)} to ${formatNumber(high, digits)}`;
+}
+
 export function formatInteger(value: number | null | undefined): string {
   if (!isNumber(value)) return DASH;
   return numberFormat({ maximumFractionDigits: 0 }).format(value);
