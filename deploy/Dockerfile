@@ -16,7 +16,7 @@ COPY frontend/ ./
 RUN npm run build
 
 # --- 2. Python environment -----------------------------------------------------------------------
-FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS backend
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS backend
 COPY --from=uv /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -34,7 +34,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 # --- 3. Runtime ----------------------------------------------------------------------------------
 # Same base image as the builder: the virtual environment links to its interpreter.
-FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS runtime
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS runtime
 
 LABEL org.opencontainers.image.title="Almanac" \
       org.opencontainers.image.description="Probabilistic demand forecasting and replenishment planning" \
